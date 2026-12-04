@@ -1,13 +1,23 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { useNavigate } from "react-router-dom";
 import { notify } from "./notifications.js";
 import { formatTime } from "./riskPresentation.js";
 import {
   ALERTS_STORAGE_KEY,
+  RESET_STORAGE_KEY,
   SETTINGS_STORAGE_KEY,
   getRole,
   isLinked,
   loadAlerts,
   loadSettings,
+  resetStoredData,
   saveSettings,
   setLinked,
   setRole,
@@ -20,6 +30,7 @@ export function useApp() {
 }
 
 export function AppProvider({ children }) {
+  const navigate = useNavigate();
   // 역할과 연결 여부는 탭별로, 가족 설정과 알림은 같은 브라우저의 탭끼리 공유합니다.
   const [role, setCurrentRole] = useState(getRole);
   const [linked, setCurrentLinked] = useState(isLinked);
@@ -47,6 +58,27 @@ export function AppProvider({ children }) {
     }
   }
 
+  const resetSession = useCallback(() => {
+    setRole(null);
+    setLinked(false);
+    setCurrentRole(null);
+    setCurrentLinked(false);
+    setSettings(loadSettings());
+    setText("");
+    setFiles([]);
+    setResult(null);
+    setToast(null);
+    setBig(false);
+    lastAlertId.current = 0;
+    navigate("/", { replace: true });
+  }, [navigate]);
+
+  function resetApp() {
+    resetStoredData();
+    // storage 이벤트는 변경을 시작한 탭에서 발생하지 않으므로 현재 탭도 따로 초기화합니다.
+    resetSession();
+  }
+
   function updateSettings(changes) {
     // 다른 탭에서 방금 바꾼 값도 유지하도록 저장 직전에 최신 설정을 읽습니다.
     const nextSettings = { ...loadSettings(), ...changes };
@@ -60,12 +92,15 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     function syncSettings(event) {
-      if (event.key === SETTINGS_STORAGE_KEY || event.key === null)
+      if (event.key === RESET_STORAGE_KEY && event.newValue === "1") {
+        resetSession();
+      } else if (event.key === SETTINGS_STORAGE_KEY || event.key === null) {
         setSettings(loadSettings());
+      }
     }
     window.addEventListener("storage", syncSettings);
     return () => window.removeEventListener("storage", syncSettings);
-  }, []);
+  }, [resetSession]);
 
   useEffect(() => {
     if (role !== "child") return;
@@ -102,6 +137,7 @@ export function AppProvider({ children }) {
         role,
         linked,
         chooseRole,
+        resetApp,
         link,
         settings,
         updateSettings,
