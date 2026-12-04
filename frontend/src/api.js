@@ -159,12 +159,12 @@ export async function analyze(text, files, { signal } = {}) {
   try {
     // 글은 그대로 보낸다. 백엔드가 사기 이력과 비교한 뒤 가려서 Claude로 보낸다.
     // 미리 가리면 계좌·번호를 비교할 수 없다.
-    // 백엔드는 사진을 한 장(image)만 받는다. 여러 장이면 첫 장만 보낸다.
+    // 백엔드는 사진 여러 장을 images로 받는다.
     const form = new FormData();
     if (text?.trim()) form.append("text", text);
-    if (files.length) {
+    for (const file of files) {
       request.signal.throwIfAborted();
-      form.append("image", await shrink(files[0]), files[0].name || "image.jpg");
+      form.append("images", await shrink(file), file.name || "image.jpg");
     }
 
     const response = await fetch(`${API_URL}/api/analyze`, {
