@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from analyzer import validate_result
 from app import config
 from app.main import app
-from app.schemas import ALERT_TEXT, ALERT_TEXT_UNKNOWN, now_kst
+from app.schemas import ALERT_TEXT, ALERT_TEXT_UNKNOWN, RiskType, now_kst
 
 SECRET = "비밀원문-엄마-나야"
 # A의 가짜 응답에서 HIGH가 나오는 문장
@@ -98,7 +98,7 @@ def test_alert_message_uses_a_wording(client, real):
     send(client)
     messages = [a["message"] for a in alerts(client)]
     assert messages == [ALERT_TEXT_UNKNOWN, "사기 이력이 있는 계좌가 발견됐습니다"]
-    assert len(ALERT_TEXT) == 8
+    assert set(ALERT_TEXT) == set(RiskType)  # 유형이 늘면 문구도 함께
 
 
 def test_original_text_image_and_evidence_never_stored(client, real):

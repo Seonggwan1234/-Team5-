@@ -23,6 +23,7 @@ class RiskType(StrEnum):
     INSTITUTION_IMPERSONATION = "INSTITUTION_IMPERSONATION"
     MONEY_REQUEST = "MONEY_REQUEST"
     PERSONAL_INFO_REQUEST = "PERSONAL_INFO_REQUEST"
+    SUSPICIOUS_LINK = "SUSPICIOUS_LINK"
     MALICIOUS_URL = "MALICIOUS_URL"
     FRAUD_ACCOUNT = "FRAUD_ACCOUNT"
     FRAUD_PHONE = "FRAUD_PHONE"
@@ -66,6 +67,7 @@ ALERT_TEXT = {
     RiskType.MALICIOUS_URL: "의심스러운 인터넷 주소가 발견됐습니다",
     RiskType.MONEY_REQUEST: "돈을 보내달라는 요구가 감지됐습니다",
     RiskType.PERSONAL_INFO_REQUEST: "개인정보나 앱 설치를 요구하는 메시지가 감지됐습니다",
+    RiskType.SUSPICIOUS_LINK: "어디로 가는지 알 수 없는 주소가 발견됐습니다",
     RiskType.MANIPULATED_IMAGE: "변조된 것으로 보이는 이미지가 감지됐습니다",
 }
 ALERT_TEXT_UNKNOWN = "사기가 의심되는 메시지가 감지됐습니다"

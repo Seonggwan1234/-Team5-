@@ -56,12 +56,24 @@ result = analyze(text="엄마 나 폰 고장나서...", image=image_bytes)  # �
 | `FAMILY_IMPERSONATION` | 2 | LLM |
 | `INSTITUTION_IMPERSONATION` | 2 | 코드 + LLM (택배사 사칭도 여기) |
 | `MONEY_REQUEST` | 2 | LLM |
-| `PERSONAL_INFO_REQUEST` | 2 | LLM |
-| `APP_INSTALL_REQUEST` | 2 | LLM — **신규 (결정 필요 #1)** |
+| `PERSONAL_INFO_REQUEST` | 2 | LLM (앱 설치 요구도 여기) |
+| `SUSPICIOUS_LINK` | 2 | 코드 (단축 주소) |
 | `MANIPULATED_IMAGE` | 0 | 생성 탐지 API. `reasons`에만 표시, `risk_level`은 안 바꿈 |
 
 **합계 4점 이상 `HIGH`, 2~3점 `CAUTION`, 0~1점 `LOW`.**
-정렬 순서: `FAMILY` → `INSTITUTION` → `FRAUD_ACCOUNT` → `FRAUD_PHONE` → `MALICIOUS_URL` → `MONEY` → `PERSONAL_INFO` → `APP_INSTALL` → `MANIPULATED_IMAGE`
+정렬 순서: `FAMILY` → `INSTITUTION` → `FRAUD_ACCOUNT` → `FRAUD_PHONE` → `MALICIOUS_URL` → `MONEY` → `PERSONAL_INFO` → `SUSPICIOUS_LINK` → `MANIPULATED_IMAGE`
+
+### `SUSPICIOUS_LINK` — 왜 넣었고, 무엇을 포기했나
+
+공개된 실제 사례를 돌려보니 **돈도 기관도 계좌도 없이 링크만 있는 사기**를 하나도 못 잡았다. 부고 사칭, 청첩장 사칭, 상품권 당첨이 그렇다. 코드는 근거를 만들 수 없고, Claude에게는 물어볼 질문이 없다(질문 4개가 전부 사칭·송금·개인정보).
+
+부고 사칭은 특히 중요하다. 공개 보도상 **피해자의 80~90%가 50대 이상**으로, 이 서비스가 겨냥하는 사용자다.
+
+그래서 단축 주소를 근거로 올린다. **2점이다.** 줄여 놓은 주소는 어디로 가는지 알 수 없다는 뜻이지 사기라는 증거가 아니다. 혼자서는 `CAUTION`에 그치고, 다른 근거가 있을 때만 `HIGH`가 된다. **가족 알림은 `HIGH`에서만 나가므로**(`app/db.py`) 이 오탐이 자녀에게 가는 일은 없다.
+
+**포기한 것**: 정상 문자도 단축 주소를 쓴다. 네이버 예약 확인, 통신사 요금 안내, 도서관 반납 안내가 그렇다. 코드는 줄여 놓은 주소의 목적지를 볼 수 없으므로 **보낸 곳이 어디든 똑같이 `CAUTION`이 된다.** 샘플에 일부러 5건을 넣어 쟀고, 5건 모두 `CAUTION`으로 나온다. 숨기지 않고 따로 센다.
+
+차단 목록에 이미 걸린 주소에는 올리지 않는다. 링크 하나에 근거 두 개를 쓰면 세 칸뿐인 `reasons`가 낭비된다.
 
 ## 4. 처리 순서
 
@@ -255,17 +267,28 @@ MANIPULATED_IMAGE 혼자             → LOW, 표시 없음
 
 ### 검증 결과 (게이트웨이 경유 실측)
 
-**글 20건** — `python tools/run_samples.py`
+**글 28건** — `python tools/run_samples.py`
 
 | 지표 | 기준 | 결과 |
 |---|---|---|
-| 사기 10건 중 CAUTION 이상 | 8건 이상 | **10건** |
-| 사기 10건 중 HIGH | 6건 이상 | **9건** |
-| 정상 10건 중 CAUTION 오탐 | 2건 이하 | **0건** |
-| 정상 10건 중 HIGH 오탐 | 0건 | **0건** |
+| 사기 13건 중 CAUTION 이상 | 8건 이상 | **13건** |
+| 사기 13건 중 HIGH | 6건 이상 | **9건** |
+| 정상 10건(단축 주소 없음) 중 CAUTION 오탐 | 2건 이하 | **0건** |
+| 정상 15건 중 HIGH 오탐 | 0건 | **0건** |
 | 8초 초과 | 0건 | **0건** |
 
-평균 3.22초, 최대 4.22초.
+평균 3.11초, 최대 5.10초.
+
+단축 주소가 들어간 정상 5건은 **5건 모두 `CAUTION`**이다. 위 `SUSPICIOUS_LINK` 절에 적은 대로 의도한 동작이라 오탐 수에 넣지 않고 따로 적는다. 숨기면 숫자가 거짓말이 된다.
+
+**공개된 실제 사례 12건** — 커밋하지 않는다. 경보에 인용된 전화번호가 들어 있다.
+
+| 지표 | 결과 |
+|---|---|
+| CAUTION 이상 | **12건 중 9건** |
+| HIGH | 5건 |
+
+못 잡은 3건이 부고·청첩장·상품권이었고, 그래서 `SUSPICIOUS_LINK`를 넣었다. 출처는 KISA 보호나라, 금융감독원 소비자경보, 정책브리핑, 언론 보도다.
 
 **이미지 5장** — `python tools/run_images.py`
 

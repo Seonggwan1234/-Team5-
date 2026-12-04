@@ -25,6 +25,7 @@ ReasonType = Literal[
     "MALICIOUS_URL",
     "MONEY_REQUEST",
     "PERSONAL_INFO_REQUEST",
+    "SUSPICIOUS_LINK",  # a shortener: the destination cannot be read
     "MANIPULATED_IMAGE",
 ]
 
@@ -37,7 +38,8 @@ REASON_PRIORITY: Dict[str, int] = {
     "MALICIOUS_URL": 4,
     "MONEY_REQUEST": 5,
     "PERSONAL_INFO_REQUEST": 6,
-    "MANIPULATED_IMAGE": 7,
+    "SUSPICIOUS_LINK": 7,
+    "MANIPULATED_IMAGE": 8,
 }
 
 # Code-verified matches score 4 and decide HIGH on their own. LLM judgements
@@ -50,6 +52,11 @@ REASON_SCORE: Dict[str, int] = {
     "INSTITUTION_IMPERSONATION": 2,
     "MONEY_REQUEST": 2,
     "PERSONAL_INFO_REQUEST": 2,
+    # A shortened link hides where it goes. On its own that is a reason to
+    # slow down, not proof of fraud, so it scores like a judgement: CAUTION
+    # alone, HIGH only next to something else. Family alerts fire on HIGH, so
+    # a false positive here never reaches the child.
+    "SUSPICIOUS_LINK": 2,
     "MANIPULATED_IMAGE": 0,  # shown as a reason, never raises risk_level
 }
 
@@ -66,6 +73,7 @@ ACTION_TEXT: Dict[str, str] = {
     "MONEY_REQUEST": "송금을 멈추세요",
     # Covers app-install requests too, until APP_INSTALL_REQUEST is agreed.
     "PERSONAL_INFO_REQUEST": "신분증 사진·비밀번호·인증번호를 보내거나, 문자로 받은 앱을 설치하지 마세요",
+    "SUSPICIOUS_LINK": "줄여 놓은 주소라 어디로 가는지 알 수 없어요. 누르지 말고 보낸 곳에 직접 확인하세요",
     "MANIPULATED_IMAGE": "",  # no advice, by design
 }
 
