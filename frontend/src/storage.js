@@ -1,6 +1,8 @@
 // ---- 설정 / 가족 알림 (데모: 같은 브라우저 탭끼리 전달, 원문은 저장하지 않음) ----
 export const SETTINGS_STORAGE_KEY = "sf_settings";
 export const ALERTS_STORAGE_KEY = "sf_alerts";
+export const RESET_STORAGE_KEY = "sf_reset";
+const HISTORY_STORAGE_KEY = "sf_hist";
 const DEFAULTS = {
   consent: true,
   guardian: "딸",
@@ -51,13 +53,23 @@ export const setLinked = (v) =>
 // 확인 기록 (원문은 저장하지 않고 단계·시간만)
 export const loadHistory = () => {
   try {
-    return JSON.parse(localStorage.getItem("sf_hist") || "[]");
+    return JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) || "[]");
   } catch {
     return [];
   }
 };
 export const pushHistory = (h) =>
   localStorage.setItem(
-    "sf_hist",
+    HISTORY_STORAGE_KEY,
     JSON.stringify([{ id: Date.now(), ...h }, ...loadHistory()].slice(0, 30)),
   );
+
+export function resetStoredData() {
+  localStorage.removeItem(SETTINGS_STORAGE_KEY);
+  clearAlerts();
+  localStorage.removeItem(HISTORY_STORAGE_KEY);
+
+  // 다른 탭에도 초기화를 전달하고, 신호는 브라우저에 남기지 않습니다.
+  localStorage.setItem(RESET_STORAGE_KEY, "1");
+  localStorage.removeItem(RESET_STORAGE_KEY);
+}

@@ -1,5 +1,8 @@
 // VITE_USE_MOCK=false 이면 실제 서버(/api/analyze)를 호출하고, 실패하면 mock으로 폴백합니다.
 const USE_MOCK = import.meta.env.VITE_USE_MOCK !== "false";
+// 백엔드 주소. 비워 두면 같은 주소의 /api로 보낸다 (내 컴퓨터에서는 vite proxy가 연결).
+// 끝의 / 는 떼서, 주소를 어떻게 적어도 //api가 되지 않게 한다.
+export const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 외부 전송 전 마스킹 (이름·전화번호·계좌번호) - 데모 수준
@@ -158,7 +161,7 @@ export async function analyze(text, files, { signal } = {}) {
       form.append("images", await shrink(file), "image.jpg");
     }
 
-    const response = await fetch("/api/analyze", {
+    const response = await fetch(`${API_URL}/api/analyze`, {
       method: "POST",
       body: form,
       signal: request.signal,
