@@ -12,11 +12,17 @@ scores the answers and contract.ACTION_TEXT supplies the wording, so the same
 input always produces the same sentence and no part of the original message can
 leak into what the family sees.
 
-Two API facts that shape this file (Claude Opus 5):
+Two API facts that shape this file (Claude Opus 5 on the first-party API):
 - `temperature` and `top_p` were removed and return a 400. A JSON schema plus
   effort="low" is what holds the output steady instead.
 - One call only, no retry. The whole analyze() budget is 8 seconds, so a second
   attempt after a 7-second timeout would blow it.
+
+The endpoint is configurable. We call through a gateway (Anthropic-compatible),
+so `LLM_BASE_URL` points the SDK at it and `LLM_MODEL` names whichever model it
+exposes. A gateway may not forward the newest request fields, so each optional
+one has an env switch that omits it - see `_request_kwargs`. Run
+`python tools/probe_llm.py` once to find out which ones your gateway accepts.
 """
 from __future__ import annotations
 
@@ -148,7 +154,20 @@ def _client():
     key = os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_API_KEY")
     if not key:
         raise AnalysisError("ANTHROPIC_API_KEY가 설정되지 않았습니다 (backend/.env)")
-    return anthropic.Anthropic(api_key=key)
+
+    # The SDK sends the key as x-api-key. A gateway may want a bearer token
+    # instead; auth_token makes the SDK send Authorization: Bearer <key>.
+    if _on("LLM_AUTH_BEARER", "0") == "1":
+        kwargs = {"auth_token": key}
+    else:
+        kwargs = {"api_key": key}
+
+    # A gateway endpoint. Without it the SDK talks to the first-party API.
+    # The SDK appends /v1/messages to whatever is given here.
+    base_url = os.getenv("LLM_BASE_URL") or os.getenv("ANTHROPIC_BASE_URL")
+    if base_url:
+        kwargs["base_url"] = base_url.strip().rstrip("/")
+    return anthropic.Anthropic(**kwargs)
 
 
 def _content(masked: Optional[str], image: Optional[bytes]):
@@ -179,6 +198,82 @@ def _strings(value) -> List[str]:
     return [v.strip() for v in value if isinstance(v, str) and v.strip()]
 
 
+def _on(name: str, default: str) -> str:
+    """An env switch. An empty value means "omit this field entirely"."""
+    return os.getenv(name, default).strip()
+
+
+# Appended to the prompt when the gateway will not take a JSON schema, so the
+# model still knows the exact shape to answer in.
+JSON_ONLY_SUFFIX = """
+
+답은 아래 형태의 JSON 하나만 씁니다. 설명, 머리말, 코드 블록 표시를 붙이지 않습니다.
+
+{"extracted": {"phones": [], "accounts": [], "urls": [], "institutions": []},
+ "signals": {"family_impersonation": {"present": false, "evidence": ""},
+             "institution_impersonation": {"present": false, "evidence": ""},
+             "money_request": {"present": false, "evidence": ""},
+             "personal_info_request": {"present": false, "evidence": ""}}}"""
+
+
+def _request_kwargs(masked: Optional[str], image: Optional[bytes]) -> Dict[str, object]:
+    """Build the request, omitting any field the gateway cannot take.
+
+    The newest request fields (`output_config`, `thinking`) may not survive a
+    proxy, and an older model behind one may want `temperature` instead. Each
+    is switchable from .env so a rejected field costs an env edit, not a code
+    change. `tools/probe_llm.py` reports which ones work.
+    """
+    structured = _on("LLM_STRUCTURED", "1") == "1"
+    system = SYSTEM_PROMPT if structured else SYSTEM_PROMPT + JSON_ONLY_SUFFIX
+
+    kwargs: Dict[str, object] = {
+        "model": _on("LLM_MODEL", DEFAULT_MODEL) or DEFAULT_MODEL,
+        "max_tokens": int(_on("LLM_MAX_TOKENS", "1024") or 1024),
+        "system": system,
+        "messages": [{"role": "user", "content": _content(masked, image)}],
+    }
+
+    output_config: Dict[str, object] = {}
+    if structured:
+        output_config["format"] = OUTPUT_SCHEMA
+    # effort="low" keeps us inside the 8s budget. Not every model takes it -
+    # Haiku 4.5 rejects it - so it is switchable.
+    effort = _on("LLM_EFFORT", "low")
+    if effort:
+        output_config["effort"] = effort
+    if output_config:
+        kwargs["output_config"] = output_config
+
+    # Thinking is off because these are shallow judgement calls, not reasoning.
+    thinking = _on("LLM_THINKING", "disabled")
+    if thinking:
+        kwargs["thinking"] = {"type": thinking}
+
+    # Removed on Claude Opus 5 (400), but allowed on older models behind a
+    # gateway. Empty by default, so nothing is sent.
+    temperature = _on("LLM_TEMPERATURE", "")
+    if temperature:
+        kwargs["temperature"] = float(temperature)
+
+    return kwargs
+
+
+def _json_body(text: str) -> Dict[str, object]:
+    """Parse the answer, tolerating a code fence when no schema was enforced."""
+    body = text.strip()
+    if body.startswith("```"):
+        body = body.split("```")[1] if "```" in body[3:] else body[3:]
+        if body.lower().startswith("json"):
+            body = body[4:]
+        body = body.strip()
+    if not body.startswith("{"):
+        start, end = body.find("{"), body.rfind("}")
+        if start >= 0 and end > start:
+            body = body[start : end + 1]
+    return json.loads(body)
+
+
 def ask(
     masked: Optional[str] = None,
     image: Optional[bytes] = None,
@@ -195,21 +290,14 @@ def ask(
         return {"phones": [], "accounts": [], "urls": [], "institutions": []}, []
 
     client = client or _client()
-    model = os.getenv("LLM_MODEL", DEFAULT_MODEL)
-    timeout = float(os.getenv("LLM_TIMEOUT_SEC", str(DEFAULT_TIMEOUT_SEC)))
+    timeout = float(_on("LLM_TIMEOUT_SEC", str(DEFAULT_TIMEOUT_SEC)) or DEFAULT_TIMEOUT_SEC)
+    request = _request_kwargs(masked, image)
 
     try:
         # max_retries=0 on purpose: a retry after a 7s timeout would break the
         # 8s budget. One attempt, then fail and let B fall back to its cache.
         response = client.with_options(timeout=timeout, max_retries=0).messages.create(
-            model=model,
-            max_tokens=1024,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": _content(masked, image)}],
-            # effort="low" keeps us inside the budget; thinking is off because
-            # these are shallow judgement calls, not a reasoning task.
-            output_config={"format": OUTPUT_SCHEMA, "effort": "low"},
-            thinking={"type": "disabled"},
+            **request
         )
     except AnalysisError:
         raise
@@ -224,8 +312,8 @@ def ask(
     if not body:
         raise AnalysisError("모델이 빈 응답을 보냈습니다")
     try:
-        payload = json.loads(body)
-    except json.JSONDecodeError as exc:
+        payload = _json_body(body)
+    except (json.JSONDecodeError, IndexError) as exc:
         # The schema makes this near-impossible, and there is no budget for a
         # second call, so fail loudly rather than retry.
         raise AnalysisError(f"모델 응답을 읽지 못했습니다: {exc}") from exc

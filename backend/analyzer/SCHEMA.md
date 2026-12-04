@@ -115,6 +115,32 @@ v2 문서는 "temperature 0으로 설정"이라고 적었지만 **`claude-opus-5
 
 거부(`stop_reason: "refusal"`)가 오면 `LOW`가 아니라 `AnalysisError`를 던진다. **서버측 fallback은 켜지 않았다** — 8초 예산 안에서 모델을 두 번 돌릴 수 없기 때문이다.
 
+### 게이트웨이(타임리) 연동
+
+모델을 직접 부르지 않고 게이트웨이를 거친다. **Anthropic 형식**이라 `anthropic` SDK에 `base_url`만 바꿔 끼운다.
+
+```
+LLM_BASE_URL=https://hello.timelyai.io/api/v2/chat/direct/anthropic
+LLM_MODEL=claude-opus-5
+ANTHROPIC_API_KEY=<타임리에서 받은 키>
+```
+
+**SDK는 `base_url` 뒤에 `/v1/messages`를 붙인다.** 게이트웨이가 그 경로를 받는지, 아니면 준 URL 자체가 POST 대상인지는 키를 넣고 한 번 찍어봐야 안다. 인증 헤더도 `x-api-key`인지 `Authorization: Bearer`인지 확인이 필요하다.
+
+```bash
+cd backend && python tools/probe_llm.py
+```
+
+이 스크립트가 두 URL × 두 인증 방식을 모두 찍어 200이 나오는 조합을 알려주고, 이어서 어떤 요청 파라미터까지 통과하는지 확인한 뒤 `.env`에 넣을 줄을 출력한다. 게이트웨이가 최신 필드를 안 넘기면 **코드를 고치지 않고 `.env`만 바꿔서** 끌 수 있다:
+
+| 스위치 | 비우면 |
+|---|---|
+| `LLM_STRUCTURED=0` | JSON 스키마 대신 프롬프트로 JSON을 요구하고, 코드 블록이 섞여 와도 파싱한다 |
+| `LLM_EFFORT=` | `output_config.effort`를 보내지 않는다 (Haiku 4.5는 이걸 거부한다) |
+| `LLM_THINKING=` | `thinking`을 보내지 않는다 |
+| `LLM_TEMPERATURE=0` | 구형 모델이 뒤에 있으면 `temperature`를 쓸 수 있다 |
+| `LLM_AUTH_BEARER=1` | 키를 `Authorization: Bearer`로 보낸다 |
+
 ### 이름 마스킹의 한계
 
 `입금주`, `예금주`, `받는분`, `이름` 같은 **라벨 뒤에 오는 2~4음절만** 가린다. 문장 중간의 맨 이름("철수가 전화했어")은 못 가린다. 정규식으로는 불가능하다.

@@ -271,3 +271,82 @@ def test_missing_key_is_reported_clearly(monkeypatch):
     with pytest.raises(AnalysisError) as exc:
         judge("x")
     assert "ANTHROPIC_API_KEY" in str(exc.value)
+
+
+# --- gateway switches -----------------------------------------------------
+
+def test_base_url_is_passed_to_the_client(monkeypatch):
+    seen = {}
+
+    class FakeAnthropic:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setitem(__import__("sys").modules, "anthropic", SimpleNamespace(Anthropic=FakeAnthropic))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_BASE_URL", "https://gateway.example/v1 ")
+
+    from analyzer.llm import _client
+
+    _client()
+    assert seen["base_url"] == "https://gateway.example/v1"
+    assert seen["api_key"] == "test-key"
+
+
+def test_no_base_url_means_the_first_party_api(monkeypatch):
+    seen = {}
+
+    class FakeAnthropic:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setitem(__import__("sys").modules, "anthropic", SimpleNamespace(Anthropic=FakeAnthropic))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+
+    from analyzer.llm import _client
+
+    _client()
+    assert "base_url" not in seen
+
+
+def test_empty_switch_omits_the_field(monkeypatch):
+    monkeypatch.setenv("LLM_THINKING", "")
+    monkeypatch.setenv("LLM_EFFORT", "")
+    client = StubClient(reply())
+    judge("x", client=client)
+    sent = client.calls[0]
+    assert "thinking" not in sent
+    assert "output_config" in sent and "effort" not in sent["output_config"]
+
+
+def test_structured_off_drops_the_schema_and_asks_in_the_prompt(monkeypatch):
+    monkeypatch.setenv("LLM_STRUCTURED", "0")
+    client = StubClient(reply())
+    judge("x", client=client)
+    sent = client.calls[0]
+    assert "format" not in sent.get("output_config", {})
+    assert "JSON" in sent["system"]
+
+
+def test_temperature_is_sent_only_when_asked(monkeypatch):
+    monkeypatch.setenv("LLM_TEMPERATURE", "0")
+    client = StubClient(reply())
+    judge("x", client=client)
+    assert client.calls[0]["temperature"] == 0.0
+
+
+def test_max_tokens_is_configurable(monkeypatch):
+    monkeypatch.setenv("LLM_MAX_TOKENS", "512")
+    client = StubClient(reply())
+    judge("x", client=client)
+    assert client.calls[0]["max_tokens"] == 512
+
+
+@pytest.mark.parametrize("wrapper", ["```json\n{body}\n```", "```\n{body}\n```", "답: {body}"])
+def test_fenced_or_prefixed_json_is_still_parsed(wrapper):
+    body = json.dumps(reply({"money_request": "돈을 보내 달라고 해요"}))
+    client = StubClient(text=wrapper.format(body=body))
+    reasons = judge("x", client=client)
+    assert [r["type"] for r in reasons] == ["MONEY_REQUEST"]
