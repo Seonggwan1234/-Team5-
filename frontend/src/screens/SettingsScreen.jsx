@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useApp } from "../AppContext.jsx";
+import FamilyAlertToggle from "../FamilyAlertToggle.jsx";
 import { askPermission } from "../notifications.js";
 
 export default function SettingsScreen() {
-  const { role, chooseRole, settings, updateSettings, big, setBig } = useApp();
+  const { role, resetApp, settings, updateSettings, big, setBig } = useApp();
   const [permission, setPermission] = useState(
     "Notification" in window ? Notification.permission : "미지원",
   );
@@ -12,20 +13,16 @@ export default function SettingsScreen() {
       <h1>설정</h1>
       {role === "parent" && (
         <>
-          <div className="card">
-            <b>가족 알림 동의</b>
-            <p className="mu">고위험일 때 위험 유형·시간만 전달돼요.</p>
-            <button
-              className={"sw " + (settings.consent ? "on" : "")}
-              onClick={() => updateSettings({ consent: !settings.consent })}
-            >
-              {settings.consent ? "알림 켜짐" : "알림 꺼짐"}
-            </button>
-          </div>
+          <FamilyAlertToggle
+            enabled={settings.consent}
+            onChange={(consent) => updateSettings({ consent })}
+          />
           <div className="card">
             <b>자녀 연결 코드</b>
             <p className="code">{settings.code}</p>
-            <p className="mu">자녀 앱에서 이 코드를 입력하면 연결돼요.</p>
+            <p className="mu">
+              데모에서는 이 코드나 원하는 코드를 입력할 수 있어요.
+            </p>
           </div>
           <div className="card">
             <b>가족(자녀) 전화번호</b>
@@ -60,9 +57,12 @@ export default function SettingsScreen() {
         </div>
       )}
       <div className="card">
-        <b>역할 바꾸기 (데모)</b>
-        <p className="mu">시연용으로 부모님/자녀 화면을 전환해요.</p>
-        <button className="btn ghost sm" onClick={() => chooseRole(null)}>
+        <b>앱 초기화</b>
+        <p className="mu">
+          가족 연결, 알림 설정, 받은 알림과 확인 기록을 지우고 처음 화면으로
+          돌아가요.
+        </p>
+        <button className="btn ghost sm" onClick={resetApp}>
           처음 화면으로
         </button>
       </div>

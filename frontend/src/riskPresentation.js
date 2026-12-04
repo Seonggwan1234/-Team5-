@@ -1,7 +1,7 @@
 export const RISK_LABELS = {
-  low: { icon: "✅", label: "안전해 보여요" },
-  caution: { icon: "⚠️", label: "주의하세요" },
-  high: { icon: "🚨", label: "송금을 멈추세요" },
+  low: { icon: "✅", category: "안전", label: "안전해 보여요" },
+  caution: { icon: "⚠️", category: "의심", label: "주의하세요" },
+  high: { icon: "🚨", category: "사기", label: "송금을 멈추세요" },
 };
 
 export function formatTime(timestamp) {

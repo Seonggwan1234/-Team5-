@@ -33,16 +33,22 @@ export default function AnalyzingScreen() {
         const result = await analyze(text, files, { signal: request.signal });
         if (request.signal.aborted) return;
 
-        setResult(result);
         // 기록과 가족 알림에는 분석 결과만 저장하고 메시지 원문은 제외합니다.
         pushHistory({ level: result.level, score: result.score });
-        if (result.notifyFamily && loadSettings().consent) {
+        // 분석 도중 다른 탭에서 동의를 바꿀 수 있어 발송 직전에 저장된 설정을 확인합니다.
+        const autoAlertSent = Boolean(
+          result.level === "high" &&
+          result.notifyFamily &&
+          loadSettings().consent,
+        );
+        if (autoAlertSent) {
           pushAlert({
             kind: "risk",
             type: result.alertType,
             detectedAt: Date.now(),
           });
         }
+        setResult({ ...result, autoAlertSent });
         navigate("/result", { replace: true });
       } catch {
         if (!request.signal.aborted) setFailed(true);

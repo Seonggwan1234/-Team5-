@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useApp } from "../AppContext.jsx";
+import FamilyAlertToggle from "../FamilyAlertToggle.jsx";
 import { askPermission } from "../notifications.js";
-import { loadSettings } from "../storage.js";
 
 export default function SetupScreen() {
   const { role, chooseRole, link, settings, updateSettings } = useApp();
@@ -9,7 +9,6 @@ export default function SetupScreen() {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [childPhone, setChildPhone] = useState("");
-  const [error, setError] = useState("");
   const isParent = role === "parent";
   const startParent = () => {
     updateSettings({
@@ -21,11 +20,8 @@ export default function SetupScreen() {
     });
   };
   const startChild = () => {
-    const savedCode = loadSettings().code;
-    if (!savedCode)
-      return setError("먼저 부모님 앱에서 연결 코드를 만들어 주세요.");
-    if (code.trim() !== savedCode)
-      return setError("코드가 맞지 않아요. 다시 확인해 주세요.");
+    // 데모 연결에서는 코드가 입력됐는지만 확인합니다.
+    if (!code.trim()) return;
     // 브라우저 알림 권한과 가족 연결은 독립적으로 처리합니다.
     void askPermission();
     updateSettings({ childName: name.trim() || "자녀" });
@@ -65,19 +61,11 @@ export default function SetupScreen() {
               placeholder="위험할 때 바로 전화할 번호"
             />
           </label>
-          <div className="card">
-            <b>가족 알림 동의</b>
-            <p className="mu">
-              고위험일 때만 <b>위험 유형과 시간</b>을 가족에게 알려요. 원문은
-              보내지 않아요. 언제든 끌 수 있어요.
-            </p>
-            <button
-              className={"sw " + (settings.consent ? "on" : "")}
-              onClick={() => updateSettings({ consent: !settings.consent })}
-            >
-              {settings.consent ? "알림 켜짐" : "알림 꺼짐"}
-            </button>
-          </div>
+          <FamilyAlertToggle
+            enabled={settings.consent}
+            onChange={(consent) => updateSettings({ consent })}
+            showHeading
+          />
           <button
             className="btn big"
             disabled={!name.trim()}
@@ -89,11 +77,7 @@ export default function SetupScreen() {
       ) : (
         <>
           <p className="sub">
-            부모님 앱의 <b>연결 코드 6자리</b>를 입력하세요.
-            <br />
-            <span className="mu">
-              (데모: 같은 브라우저의 부모님 탭에서 코드를 만들어요)
-            </span>
+            데모에서는 원하는 코드를 입력해 보호자 화면으로 이동할 수 있어요.
           </p>
           <label className="fl">
             내 이름
@@ -108,15 +92,12 @@ export default function SetupScreen() {
             <input
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="123456"
+              placeholder="예: 123456"
             />
           </label>
-          {error && <p className="err">{error}</p>}
           <button
             className="btn big"
-            disabled={code.length < 6}
+            disabled={!code.trim()}
             onClick={startChild}
           >
             연결하기
