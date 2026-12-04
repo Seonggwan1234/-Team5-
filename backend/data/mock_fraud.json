@@ -1,17 +1,109 @@
 {
-  "_note": "모두 데모용 가상 값입니다. official_phones만 실제 공개 대표번호입니다.",
+  "_note": "fraud_accounts, fraud_phones, blocked_urls는 모두 데모용 가상 값입니다. official_phones는 실제 공개 대표번호이며, verified=false인 항목은 공식 홈페이지 확인 전이라 '이 번호로 전화하세요' 안내에 쓰이지 않습니다.",
   "fraud_accounts": [
     { "bank": "가상은행", "number": "000-0000-0001-01", "reports": 7 },
-    { "bank": "가상은행", "number": "000-0000-0002-02", "reports": 3 }
+    { "bank": "가상은행", "number": "000-0000-0002-02", "reports": 3 },
+    { "bank": "가상저축은행", "number": "000-0000-0003-03", "reports": 11 },
+    { "bank": "가상은행", "number": "0000000004004", "reports": 2 }
   ],
   "fraud_phones": [
     { "number": "010-0000-1111", "reports": 5 },
-    { "number": "010-0000-2222", "reports": 2 }
+    { "number": "010-0000-2222", "reports": 2 },
+    { "number": "010-0000-3333", "reports": 9 },
+    { "number": "070-0000-4444", "reports": 4 }
   ],
-  "blocked_urls": ["nhis-refund.example", "parcel-check.example", "bank-secure.example"],
+  "blocked_urls": [
+    "nhis-refund.example",
+    "parcel-check.example",
+    "bank-secure.example",
+    "gov24-support.example",
+    "nts-tax-refund.example",
+    "cj-delivery-check.example"
+  ],
   "official_phones": [
-    { "institution": "경찰청", "number": "112" },
-    { "institution": "금융감독원", "number": "1332" },
-    { "institution": "한국인터넷진흥원", "number": "118" }
+    {
+      "institution": "경찰청",
+      "number": "112",
+      "aliases": ["경찰", "사이버수사대", "경찰서"],
+      "domain": "police.go.kr",
+      "verified": true
+    },
+    {
+      "institution": "금융감독원",
+      "number": "1332",
+      "aliases": ["금감원"],
+      "domain": "fss.or.kr",
+      "verified": true
+    },
+    {
+      "institution": "한국인터넷진흥원",
+      "number": "118",
+      "aliases": ["KISA", "인터넷진흥원"],
+      "domain": "kisa.or.kr",
+      "verified": true
+    },
+    {
+      "institution": "국민건강보험공단",
+      "number": "1577-1000",
+      "aliases": ["건강보험", "건강보험공단", "건보", "NHIS"],
+      "domain": "nhis.or.kr",
+      "verified": false
+    },
+    {
+      "institution": "국민연금공단",
+      "number": "1355",
+      "aliases": ["국민연금", "연금공단"],
+      "domain": "nps.or.kr",
+      "verified": false
+    },
+    {
+      "institution": "국세청",
+      "number": "126",
+      "aliases": ["홈택스", "세무서", "국세"],
+      "domain": "nts.go.kr",
+      "verified": false
+    },
+    {
+      "institution": "검찰청",
+      "number": "1301",
+      "aliases": ["검찰", "지검", "검사"],
+      "domain": "spo.go.kr",
+      "verified": false
+    },
+    {
+      "institution": "정부24",
+      "number": "1588-2188",
+      "aliases": ["정부이십사", "민원24"],
+      "domain": "gov.kr",
+      "verified": false
+    },
+    {
+      "institution": "우체국",
+      "number": "1588-1300",
+      "aliases": ["우편", "등기"],
+      "domain": "epost.go.kr",
+      "verified": false
+    },
+    {
+      "institution": "CJ대한통운",
+      "number": "1588-1255",
+      "aliases": ["대한통운", "CJ택배"],
+      "domain": "cjlogistics.com",
+      "verified": false
+    },
+    {
+      "institution": "한진택배",
+      "number": "1588-0011",
+      "aliases": ["한진"],
+      "domain": "hanjin.com",
+      "verified": false
+    },
+    {
+      "institution": "롯데글로벌로지스",
+      "number": "1588-2121",
+      "aliases": ["롯데택배"],
+      "domain": "lotteglogis.com",
+      "verified": false
+    }
   ]
 }

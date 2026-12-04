@@ -71,6 +71,12 @@ ACTION_TEXT: Dict[str, str] = {
 
 LOW_ACTION = "위험 신호를 찾지 못했어요. 돈이나 개인정보를 요구받으면 다시 확인하세요"
 
+# Used when the institution's number has not been confirmed on its own
+# homepage. Sending someone to a wrong number is worse than no number.
+INSTITUTION_ACTION_NO_PHONE = (
+    "문자의 전화번호 말고, {기관명} 공식 홈페이지에서 대표번호를 찾아 확인하세요"
+)
+
 MAX_REASONS = 3
 MAX_ACTIONS = 3
 
@@ -211,9 +217,11 @@ def build_result(
 ) -> AnalysisResult:
     """Assemble a valid result: sort reasons, score, pick actions, stamp time.
 
-    `institution` is {"name", "phone"} from the official contact list. It is
-    required when the reasons include INSTITUTION_IMPERSONATION, because that
-    advice names the official number the user should call instead.
+    `institution` comes from the official contact list and is required when the
+    reasons include INSTITUTION_IMPERSONATION. With {"name", "phone"} the
+    advice names the number to call; with {"name"} alone - an entry not yet
+    confirmed on the institution's homepage - it tells the user to look the
+    number up instead of printing one we are not sure about.
     """
     ordered = sort_reasons(reasons)
     level = level_for(score(ordered))
@@ -230,9 +238,14 @@ def build_result(
                     raise ValueError(
                         f"{reason['type']} advice needs institution {{name, phone}}"
                     )
-                text = text.format(
-                    기관명=institution["name"], 번호=institution["phone"]
-                )
+                if institution.get("phone"):
+                    text = text.format(
+                        기관명=institution["name"], 번호=institution["phone"]
+                    )
+                else:
+                    text = INSTITUTION_ACTION_NO_PHONE.format(
+                        기관명=institution["name"]
+                    )
             actions.append(text)
         if not actions:
             actions = [LOW_ACTION]
