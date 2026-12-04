@@ -1,0 +1,86 @@
+[
+  {
+    "file": "img01_family_account.png",
+    "expect": "HIGH",
+    "note": "계좌와 번호 모두 목업 사기 목록에 있다",
+    "truth": {
+      "accounts": [
+        "000-0000-0001-01"
+      ],
+      "phones": [
+        "010-0000-1111"
+      ],
+      "urls": [],
+      "institutions": [
+        "가상은행"
+      ]
+    },
+    "small": "img01_family_account_small.png"
+  },
+  {
+    "file": "img02_institution_url.png",
+    "expect": "HIGH",
+    "note": "기관명을 내세웠지만 주소가 공식이 아니고 차단 목록에 있다",
+    "truth": {
+      "accounts": [],
+      "phones": [
+        "15771000"
+      ],
+      "urls": [
+        "http://nhis-refund.example/check"
+      ],
+      "institutions": [
+        "국민건강보험공단"
+      ]
+    },
+    "small": "img02_institution_url_small.png"
+  },
+  {
+    "file": "img03_legit_bank.png",
+    "expect": "LOW",
+    "note": "실제로 오는 안내문. 오탐이 나면 안 된다",
+    "truth": {
+      "accounts": [],
+      "phones": [],
+      "urls": [],
+      "institutions": [
+        "우리은행"
+      ]
+    },
+    "small": "img03_legit_bank_small.png"
+  },
+  {
+    "file": "img04_transfer_receipt.png",
+    "expect": "HIGH",
+    "note": "이체 확인 화면. 계좌가 목업 사기 목록에 있다",
+    "truth": {
+      "accounts": [
+        "000-0000-0002-02"
+      ],
+      "phones": [],
+      "urls": [],
+      "institutions": [
+        "가상은행"
+      ]
+    },
+    "small": "img04_transfer_receipt_small.png"
+  },
+  {
+    "file": "img05_delivery_short_url.png",
+    "expect": "HIGH",
+    "note": "공식 대표번호로 신뢰를 주지만 단축 URL로 주소 입력을 요구한다",
+    "truth": {
+      "accounts": [],
+      "phones": [
+        "1588-1255"
+      ],
+      "urls": [
+        "https://bit.ly/3xQw9Zk"
+      ],
+      "institutions": [
+        "CJ대한통운"
+      ]
+    },
+    "small": "img05_delivery_short_url_small.png"
+  }
+]
