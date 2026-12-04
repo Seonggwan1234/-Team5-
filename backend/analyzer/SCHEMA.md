@@ -78,7 +78,8 @@ result = analyze(text="엄마 나 폰 고장나서...", image=image_bytes)  # �
 | `extract.py` | 전화·계좌·URL·주민번호를 정규식으로 찾고 **문자 위치(span)까지 보관** | 완료 |
 | `verify.py` | 사기 이력·차단 목록·공식 기관 번호·도메인 대조. **코드가 판단** | 완료 |
 | `mask.py` | `extract`가 찾은 span을 그대로 써서 치환. LLM에는 이것만 보냄 | 완료 |
-| `llm.py` | 가족 사칭·기관 사칭·송금 요구·개인정보 요구 4가지만 판단 | 미작업 |
+| `llm.py` | 가족 사칭·기관 사칭·송금 요구·개인정보 요구 4가지만 판단 | 완료 |
+| `engine.py` | 위 전부를 묶은 실제 `analyze()` | 완료 |
 | `ocr.py` | 이미지 → 텍스트 | 미작업 (제공자 미정) |
 
 ### 정규식에서 주의한 것
@@ -87,6 +88,20 @@ result = analyze(text="엄마 나 폰 고장나서...", image=image_bytes)  # �
 - 전화번호를 계좌보다 **먼저** 찾는다. 둘 다 "하이픈으로 끊긴 10~11자리"라 겹치는데, 전화번호가 접두사(`01x`, `0x`, `1xxx`)로 더 좁은 조건이다.
 - 계좌는 숫자 10~16자리만 인정한다. 그 아래는 날짜(`2026-12-04`)나 금액이다.
 - URL을 가장 먼저 찾는다. 링크 안의 숫자가 계좌로 잡히면 안 된다.
+
+### LLM 호출에서 바뀐 것 — **`temperature`를 쓸 수 없다**
+
+v2 문서는 "temperature 0으로 설정"이라고 적었지만 **Claude Opus 5는 `temperature`·`top_p`를 보내면 400**이다. 이 파라미터는 모델에서 제거됐다. 대신:
+
+| 원래 의도 | 실제 방법 |
+|---|---|
+| 출력 흔들림 방지 | `output_config.format` = JSON 스키마. 모델이 형식을 벗어날 수 없다 |
+| 같은 입력 → 같은 출력 | 스키마 + `effort: "low"` + `thinking: disabled` |
+| JSON 파싱 실패 시 1회 재시도 | 그대로 유지. 단 스키마 제약이 있어 거의 발생하지 않는다 |
+
+모델이 하는 일은 **네 가지 예/아니오 판단뿐**이다. `risk_level`도 `actions` 문구도 모델이 쓰지 않는다. 점수는 `contract.py`가, 문구는 `ACTION_TEXT`가 만든다.
+
+거부(`stop_reason: "refusal"`)가 오면 `LOW`가 아니라 `AnalysisError`를 던진다. **서버측 fallback은 켜지 않았다** — 8초 예산 안에서 모델을 두 번 돌릴 수 없기 때문이다. 필요하면 `llm.py`에서 `fallbacks="default"` + 베타 헤더 `server-side-fallback-2026-07-01`을 추가하면 된다.
 
 ### 이름 마스킹의 한계
 
@@ -105,6 +120,15 @@ result = analyze(text="엄마 나 폰 고장나서...", image=image_bytes)  # �
 **틀린 번호로 어르신을 안내하는 것이 번호를 안 주는 것보다 나쁘기 때문이다.** 각 기관 공식 홈페이지에서 번호를 확인한 뒤 `verified`를 `true`로 바꾸면 그때부터 번호가 나간다.
 
 ## 5. B가 가져다 쓰는 법
+
+진입점이 두 개다. 시그니처와 응답 형식이 같아서 B 코드는 어느 쪽이든 똑같다.
+
+```
+ANALYZER_PATH=analyzer:analyze        # 실제 엔진 (LLM_API_KEY 필요)
+ANALYZER_PATH=analyzer:fake_analyze   # 고정 가짜 응답 3종
+```
+
+`ANALYZER_SKIP_LLM=1`을 주면 실제 엔진이 **정규식·목록 대조만**으로 돌아간다. 키가 없을 때 쓰면 되지만, 그 상태로는 가족 사칭과 송금 요구를 못 잡는다 (계좌·URL 대조만 남는다).
 
 ```python
 from analyzer import analyze, AnalysisError

@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from analyzer import analyze, build_result, now_kst, validate_result
+from analyzer import build_result, now_kst, validate_result
+from analyzer import fake_analyze as analyze
 from analyzer.contract import (
     ACTION_TEXT,
     MAX_REASONS,
