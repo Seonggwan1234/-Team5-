@@ -57,7 +57,7 @@ async def get_result(text: str | None, image: bytes | None) -> tuple[AnalysisRes
         return result, "fake" if config.ANALYZER_MODE == "fake" else "live"
     except Exception as exc:
         # 예외 메시지에 원문이 섞일 수 있어 종류만 남긴다.
-        log.error("분석 실패: %s", type(exc).__name__)
+        log.error("분석 실패: %s%s", type(exc).__name__, analyzer.safe_reason(exc))
     cached = demo_cache.lookup(app.state.demo_cache, text, image)
     if cached is None:
         # 실패했는데 LOW를 돌려주면 안전하다고 오해한다.

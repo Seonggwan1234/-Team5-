@@ -4,11 +4,26 @@ import asyncio
 import importlib
 import inspect
 import logging
+import re
 
 from . import config
 from .schemas import AnalysisResult
 
 log = logging.getLogger("uvicorn.error")
+
+SECRET = re.compile(r"(tgpt_sk_|sk-ant-|sk-|sk_)[A-Za-z0-9_-]+")
+
+
+def safe_reason(exc: Exception) -> str:
+    """기록에 남겨도 되는 실패 이유.
+
+    A의 AnalysisError 문구("모델 호출이 실패했습니다: ..." 등)에는 메시지 원문이 들어가지 않는다.
+    다른 예외(예: 응답 형식 검증 오류)는 원문이 섞일 수 있어서 종류만 남긴다.
+    """
+    if type(exc).__name__ != "AnalysisError":
+        return ""
+    reason = SECRET.sub(r"\1(숨김)", str(exc)).replace("\n", " ")
+    return f" ({reason[:200]})"
 
 
 def _path() -> str:
