@@ -1,4 +1,4 @@
-// VITE_USE_MOCK=false 이면 실제 서버(/api/analyze)를 호출하고, 실패하면 mock으로 폴백합니다.
+// VITE_USE_MOCK=false는 분석 API 호출만 켭니다. 역할, 가족 연결, 알림 저장은 데모 상태로 남습니다.
 const USE_MOCK = import.meta.env.VITE_USE_MOCK !== "false";
 // 백엔드 주소. 비워 두면 같은 주소의 /api로 보낸다 (내 컴퓨터에서는 vite proxy가 연결).
 // 끝의 / 는 떼서, 주소를 어떻게 적어도 //api가 되지 않게 한다.
@@ -154,6 +154,8 @@ export async function analyze(text, files, { signal } = {}) {
   const timer = setTimeout(abortRequest, 10000);
 
   try {
+    // 현재 프런트는 마스킹한 text와 여러 images를 보냅니다.
+    // dev의 FastAPI는 text, 단일 image, user_id(기본값 1)를 받으므로 연동할 때 요청 형식을 맞춰야 합니다.
     const form = new FormData();
     form.append("text", maskPII(text));
     for (const file of files) {
@@ -167,6 +169,8 @@ export async function analyze(text, files, { signal } = {}) {
       signal: request.signal,
     });
     if (!response.ok) throw new Error("분석 요청에 실패했습니다.");
+    // dev 응답은 risk_level(LOW/CAUTION/HIGH)과 detected_at을 반환합니다.
+    // 화면은 데모의 level(low/caution/high), score, reasons[].why 등을 쓰므로 응답 변환이 필요합니다.
     return await response.json();
   } catch {
     signal?.throwIfAborted();

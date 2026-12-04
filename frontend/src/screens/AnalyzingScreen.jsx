@@ -33,8 +33,12 @@ export default function AnalyzingScreen() {
         const result = await analyze(text, files, { signal: request.signal });
         if (request.signal.aborted) return;
 
-        // 기록과 가족 알림에는 분석 결과만 저장하고 메시지 원문은 제외합니다.
-        pushHistory({ level: result.level, score: result.score });
+        // 원본 글은 부모님 확인 기록에만 보관하고 가족 알림에는 포함하지 않습니다.
+        pushHistory({
+          level: result.level,
+          score: result.score,
+          originalText: text,
+        });
         // 분석 도중 다른 탭에서 동의를 바꿀 수 있어 발송 직전에 저장된 설정을 확인합니다.
         const autoAlertSent = Boolean(
           result.level === "high" &&

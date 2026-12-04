@@ -1,42 +1,57 @@
-import { Link } from "react-router-dom";
-import { useApp } from "../AppContext.jsx";
-import { getGuardianMembers } from "../guardianFamily.js";
+import { useState } from "react";
 
-export default function ParentInfoScreen() {
-  const { settings } = useApp();
-  const members = getGuardianMembers(settings);
+function DemoParentCard({ member, onDisconnect }) {
+  const [showPhoneNotice, setShowPhoneNotice] = useState(false);
 
+  return (
+    <div className="card guardian-family-card">
+      <div className="guardian-parent-header">
+        <span className="guardian-family-name">
+          <strong>{member.name}</strong>
+          <span className="pill">예시</span>
+        </span>
+        <div className="guardian-parent-actions">
+          <button
+            type="button"
+            className="btn ghost sm"
+            aria-label={`${member.name} 전화하기`}
+            onClick={() => setShowPhoneNotice(true)}
+          >
+            전화하기
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm guardian-parent-disconnect"
+            aria-label={`${member.name} 연결 끊기`}
+            onClick={() => onDisconnect(member.id)}
+          >
+            연결 끊기
+          </button>
+        </div>
+      </div>
+
+      {showPhoneNotice && (
+        <p className="mu guardian-parent-phone-notice" role="status">
+          예시 가족에는 전화번호가 등록되어 있지 않아요.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export default function ParentInfoScreen({ members, onDisconnect }) {
   return (
     <div className="scroll">
       <h1>부모님</h1>
+      {members.length === 0 && (
+        <div className="card">표시할 부모님이 없어요.</div>
+      )}
       {members.map((member) => (
-        <div key={member.id} className="card guardian-family-card">
-          <Link
-            className="guardian-family-trigger"
-            to={`/?family=${member.id}`}
-          >
-            <span className="guardian-family-name">
-              <strong>{member.name}</strong>
-              {member.demoAlerts && <span className="pill">예시</span>}
-            </span>
-            <span className="guardian-family-meta">
-              <span>경고 보기</span>
-              <span className="guardian-family-chevron" aria-hidden="true" />
-            </span>
-          </Link>
-          {!member.demoAlerts && (
-            <div className="guardian-family-warnings">
-              <p className="mu">
-                가족 알림 {settings.consent ? "켜짐" : "꺼짐"}
-              </p>
-              {member.phone && (
-                <a className="btn ghost sm" href={"tel:" + member.phone}>
-                  📞 전화하기
-                </a>
-              )}
-            </div>
-          )}
-        </div>
+        <DemoParentCard
+          key={member.id}
+          member={member}
+          onDisconnect={onDisconnect}
+        />
       ))}
     </div>
   );
