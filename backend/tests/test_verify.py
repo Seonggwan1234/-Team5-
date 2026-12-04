@@ -90,5 +90,5 @@ def test_shortened_url_alone_does_not_score():
 
 def test_every_official_entry_has_the_fields_verify_needs():
     for inst in load_lists()["institutions"]:
-        assert inst.name and inst.phone and inst.domain
+        assert inst.name and inst.phone and inst.domains
         assert isinstance(inst.verified, bool)

@@ -27,13 +27,22 @@ DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "mock_fraud.json"
 class Institution:
     name: str
     phone: str
-    domain: str
+    domains: List[str]
     verified: bool
     aliases: List[str] = field(default_factory=list)
 
     @property
     def mentions(self) -> List[str]:
         return [self.name] + self.aliases
+
+    def owns(self, host: str) -> bool:
+        """True for any of its official domains, or a subdomain of one.
+
+        An institution often runs more than one: 국세청 answers on both
+        nts.go.kr and hometax.go.kr, and calling the second one an
+        impersonation would be a false alarm on a real notice.
+        """
+        return any(_host_matches(host, domain) for domain in self.domains)
 
 
 @dataclass
@@ -71,7 +80,8 @@ def load_lists(path: str = "") -> Dict[str, object]:
             Institution(
                 name=i["institution"],
                 phone=i["number"],
-                domain=i.get("domain", ""),
+                # "domains" is the list form; "domain" is the single-value form.
+                domains=[d for d in (list(i.get("domains", [])) or [i.get("domain", "")]) if d],
                 verified=bool(i.get("verified", False)),
                 aliases=list(i.get("aliases", [])),
             )
@@ -162,7 +172,7 @@ def verify(
         digits_only(p) == digits_only(inst.phone) for p in found.phones
     )
     hosts = [host_of(u) for u in found.urls]
-    domain_mismatch = bool(hosts) and not any(_host_matches(h, inst.domain) for h in hosts)
+    domain_mismatch = bool(hosts) and not any(inst.owns(h) for h in hosts)
 
     if domain_mismatch:
         result.reasons.append(
