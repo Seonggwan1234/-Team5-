@@ -124,7 +124,8 @@ export default function ResultScreen() {
         <div key={x.type} className="card">
           <b>{x.type}</b>
           <p>
-            “{x.evidence}” — {x.why}
+            {x.evidence && <>“{x.evidence}” — </>}
+            {x.why}
           </p>
         </div>
       ))}
@@ -163,7 +164,7 @@ export default function ResultScreen() {
         <p className="mono">{maskPII(text) || "(글 없음)"}</p>
       </details>
       <p className="mu">
-        위험 점수 {result.score}/100{" "}
+        {result.score != null && <>위험 점수 {result.score}/100 </>}
         {result.mock && "· 예시 분석 결과 (실제 AI 판정 아님)"}
         <br />
         송금 여부는 직접 결정하세요. 참고용이에요.
