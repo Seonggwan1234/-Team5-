@@ -103,9 +103,41 @@ def test_single_llm_reason_is_caution():
 
 def test_manipulated_image_never_raises_level():
     assert REASON_SCORE["MANIPULATED_IMAGE"] == 0
-    reasons = [{"type": "MANIPULATED_IMAGE", "evidence": "a"}]
-    assert level_for(score(reasons)) == "LOW"
-    validate_result(build_result(reasons))
+    # On its own it stays LOW, and a LOW carries no reasons at all.
+    result = build_result([{"type": "MANIPULATED_IMAGE", "evidence": "a"}])
+    assert result["risk_level"] == "LOW"
+    assert result["reasons"] == []
+    # Riding along with a scoring reason, it survives and changes nothing.
+    result = build_result([
+        {"type": "MONEY_REQUEST", "evidence": "a"},
+        {"type": "MANIPULATED_IMAGE", "evidence": "b"},
+    ])
+    assert result["risk_level"] == "CAUTION"
+    assert [r["type"] for r in result["reasons"]] == [
+        "MONEY_REQUEST",
+        "MANIPULATED_IMAGE",
+    ]
+
+
+def test_low_must_not_carry_reasons():
+    result = {
+        "risk_level": "LOW",
+        "reasons": [{"type": "MANIPULATED_IMAGE", "evidence": "a"}],
+        "actions": ["x"],
+        "detected_at": now_kst(),
+    }
+    with pytest.raises(ValueError):
+        validate_result(result)
+
+
+def test_input_limits_match_backend_config():
+    from analyzer.contract import MAX_IMAGE_BYTES, MAX_TEXT_LENGTH, check_input
+
+    with pytest.raises(ValueError):
+        check_input("x" * (MAX_TEXT_LENGTH + 1), None)
+    with pytest.raises(ValueError):
+        check_input(None, b"x" * (MAX_IMAGE_BYTES + 1))
+    check_input("x" * MAX_TEXT_LENGTH, None)
 
 
 def test_reasons_are_sorted_and_capped():

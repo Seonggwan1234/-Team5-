@@ -74,6 +74,13 @@ LOW_ACTION = "위험 신호를 찾지 못했어요. 돈이나 개인정보를 �
 MAX_REASONS = 3
 MAX_ACTIONS = 3
 
+# Same limits as backend/app/config.py, so A rejects what B would reject.
+MAX_TEXT_LENGTH = 10_000
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+# Only this much masked text goes to the LLM, to stay inside the 8s budget.
+MAX_LLM_TEXT_LENGTH = 2_000
+
 
 class Reason(TypedDict):
     type: ReasonType
@@ -89,6 +96,16 @@ class AnalysisResult(TypedDict):
 
 class AnalysisError(Exception):
     """Raised when analysis cannot finish. Never fall back to LOW."""
+
+
+def check_input(text: Optional[str], image: Optional[bytes]) -> None:
+    """Reject empty or oversized input the same way B's API does."""
+    if not text and not image:
+        raise ValueError("text or image is required")
+    if text is not None and len(text) > MAX_TEXT_LENGTH:
+        raise ValueError(f"text is longer than {MAX_TEXT_LENGTH} characters")
+    if image is not None and len(image) > MAX_IMAGE_BYTES:
+        raise ValueError(f"image is larger than {MAX_IMAGE_BYTES} bytes")
 
 
 def now_kst() -> str:
@@ -156,12 +173,11 @@ def validate_result(result: Dict[str, Any]) -> None:
     if seen != [r["type"] for r in sort_reasons(reasons)]:
         _fail("reasons must be sorted by REASON_PRIORITY")
 
-    # LOW carries no reasons, except MANIPULATED_IMAGE, which scores 0 and is
-    # reference only. Base document says "LOW -> reasons is empty"; this is the
-    # one documented exception.
+    # Base document: LOW carries an empty reasons list. MANIPULATED_IMAGE scores
+    # 0, so on its own it would make a LOW with a reason - drop it instead.
     if level == "LOW":
-        if [t for t in seen if t != "MANIPULATED_IMAGE"]:
-            _fail("LOW may only carry a MANIPULATED_IMAGE reason")
+        if reasons:
+            _fail("LOW must have an empty reasons list")
     elif not reasons:
         _fail(f"{level} needs at least one reason")
 
@@ -201,6 +217,8 @@ def build_result(
     """
     ordered = sort_reasons(reasons)
     level = level_for(score(ordered))
+    if level == "LOW":
+        ordered = []
     if actions is None:
         actions = []
         for reason in ordered:

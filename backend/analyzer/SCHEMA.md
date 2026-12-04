@@ -107,18 +107,41 @@ ANALYZER_FAKE_DELAY=3      # 초
 | 모듈 위치 | `backend/analyzer/`. Dockerfile 빌드 컨텍스트가 `backend/`라 루트에 두면 이미지에 안 들어간다 |
 | `ANALYZER_PATH` | `analysis:analyze` → `analyzer:analyze`로 고쳤다 |
 
-## 7. 결정 필요 (B·프론트 확인 후 확정)
+## 7. 결정 사항 — **B 기준으로 확정**
 
-| # | 항목 | 지금 코드 | 확인할 것 |
-|---|---|---|---|
-| 1 | **Python 버전** | A는 3.9+, B는 3.11+ | B가 `StrEnum`·`str \| None`을 써서 로컬(3.9/3.10)에서 B 테스트가 안 돌아간다. `class RiskType(str, Enum)`으로 바꾸면 3.9에서도 되고 동작은 같다. 아니면 다들 3.12를 깐다. **14:30 연결 전에 정해야 함** |
-| 2 | `APP_INSTALL_REQUEST` 타입 | 없음 | 데모 핵심이 "원격제어 앱 설치"다. `RiskType`에 추가할지, 지금처럼 `PERSONAL_INFO_REQUEST` 문구에 섞을지 |
-| 3 | 택배 사칭 타입 | `INSTITUTION_IMPERSONATION` | 별도 `DELIVERY_IMPERSONATION`이 필요한지. 화면 문구가 "기관"이면 어색할 수 있음 |
-| 4 | `LOW` + `MANIPULATED_IMAGE` | 허용 | 기준 문서는 "`LOW`면 `reasons` 빈 배열"인데 `MANIPULATED_IMAGE`는 0점이라 모순. 이 경우만 예외로 둠 |
-| 5 | 가족 알림 문구 | B가 만듦 | 응답에 `family_summary`가 없다. B가 `reasons[0].type` → 한국어 문구 매핑을 가져야 함 |
-| 6 | `official_contact` 구조 | 없음 | 기관 대표번호를 `actions` 문장 안에 넣었다. 화면에 "전화 걸기" 버튼이 필요하면 별도 필드로 빼야 함 |
-| 7 | 데이터 파일 주인 | B가 `backend/data/mock_fraud.json` 선점 | v2 문서는 A가 만들기로 돼 있다. A가 이 파일에 `official_phones`를 10곳 이상으로 늘리고 `blocked_urls`를 채우는 쪽으로 가는 게 맞는지 |
-| 8 | 입력 한도 | B가 `MAX_TEXT_LENGTH=10000`, `MAX_IMAGE_BYTES=10MB` | A도 같은 한도로 자르면 되는지 |
+| # | 항목 | 확정 |
+|---|---|---|
+| 1 | Python 버전 | **B 기준 3.12.** B 코드(`StrEnum`, `str \| None`)는 그대로 두고 A가 환경을 맞췄다. `conda create -n safefamily python=3.12` |
+| 2 | `APP_INSTALL_REQUEST` | **추가하지 않음.** `RiskType` 8종 유지. 앱 설치는 `PERSONAL_INFO_REQUEST`로 분류하고 문구에 "앱 설치"를 넣는다 |
+| 3 | 택배 사칭 | **`INSTITUTION_IMPERSONATION`.** 택배사를 `official_phones`에 넣어 같은 경로로 처리 |
+| 4 | `LOW`의 `reasons` | **항상 빈 배열.** `MANIPULATED_IMAGE`는 0점이라 단독이면 `LOW`가 되므로 그때는 버린다. 점수 있는 근거와 같이 나올 때만 남는다 |
+| 5 | 가족 알림 문구 | **B가 만든다.** 응답에 `family_summary` 없음. 아래 매핑 표를 그대로 쓰면 된다 |
+| 6 | `official_contact` 필드 | **만들지 않음.** `schemas.py`에 없으므로 기관 대표번호는 `actions` 문장 안에 넣는다 |
+| 7 | `backend/data/mock_fraud.json` | **B의 파일을 A가 이어받아 채운다.** 키 구조(`fraud_accounts`, `fraud_phones`, `blocked_urls`, `official_phones`)는 B가 만든 그대로 유지 |
+| 8 | 입력 한도 | **B와 동일.** `MAX_TEXT_LENGTH=10000`, `MAX_IMAGE_BYTES=10MB`. `check_input()`이 A에서도 같은 기준으로 막는다 |
+
+### 5번용 — `risk_type` → 가족 알림 문구 (B가 복사해서 쓰면 됨)
+
+```python
+ALERT_TEXT = {
+    "FAMILY_IMPERSONATION": "가족을 사칭한 의심 메시지가 감지됐습니다",
+    "INSTITUTION_IMPERSONATION": "기관을 사칭한 의심 메시지가 감지됐습니다",
+    "FRAUD_ACCOUNT": "사기 이력이 있는 계좌가 발견됐습니다",
+    "FRAUD_PHONE": "사기 이력이 있는 번호가 발견됐습니다",
+    "MALICIOUS_URL": "의심스러운 인터넷 주소가 발견됐습니다",
+    "MONEY_REQUEST": "돈을 보내달라는 요구가 감지됐습니다",
+    "PERSONAL_INFO_REQUEST": "개인정보나 앱 설치를 요구하는 메시지가 감지됐습니다",
+    "MANIPULATED_IMAGE": "변조된 것으로 보이는 이미지가 감지됐습니다",
+}
+```
+
+원문·근거 문구는 넣지 않는다. 유형과 시각만 가족에게 간다.
+
+### 프론트 확인만 남은 것 (코드는 안 막힘)
+
+- 앱 설치 요구가 "개인정보 요구"로 표시된다. 화면 라벨이 어색하면 2번을 다시 본다.
+- 택배 문자가 "기관 사칭"으로 표시된다. 같은 이유로 3번을 다시 본다.
+- 기관 대표번호가 문장 안에 있다. "전화 걸기" 버튼을 만들려면 6번을 다시 본다.
 
 ## 8. 지킬 것
 

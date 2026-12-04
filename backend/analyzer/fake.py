@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Dict, Optional
 
-from .contract import AnalysisError, AnalysisResult, now_kst, validate_result
+from .contract import AnalysisError, AnalysisResult, check_input, now_kst, validate_result
 
 _FIXTURE_DIR = Path(__file__).parent / "fixtures"
 _LEVELS = ("HIGH", "CAUTION", "LOW")
@@ -58,8 +58,7 @@ def _pick_level(text: Optional[str], image: Optional[bytes]) -> str:
 
 
 def fake_analyze(text: Optional[str] = None, image: Optional[bytes] = None) -> AnalysisResult:
-    if not text and not image:
-        raise ValueError("text or image is required")
+    check_input(text, image)
     delay = float(os.environ.get("ANALYZER_FAKE_DELAY", "0") or 0)
     if delay > 0:
         time.sleep(delay)
