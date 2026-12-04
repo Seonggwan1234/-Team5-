@@ -1,4 +1,6 @@
 // VITE_USE_MOCK=false는 분석 API 호출만 켭니다. 역할, 가족 연결, 알림 저장은 데모 상태로 남습니다.
+import { toScreenResult } from "./backendResult.js";
+
 const USE_MOCK = import.meta.env.VITE_USE_MOCK !== "false";
 // 백엔드 주소. 비워 두면 같은 주소의 /api로 보낸다 (내 컴퓨터에서는 vite proxy가 연결).
 // 끝의 / 는 떼서, 주소를 어떻게 적어도 //api가 되지 않게 한다.
@@ -147,20 +149,22 @@ export async function analyze(text, files, { signal } = {}) {
   signal?.throwIfAborted();
   if (USE_MOCK) return mockAnalyze(text, files);
 
-  // 화면을 떠난 경우에는 요청을 중단하고, 서버 오류나 시간 초과만 모의 분석으로 처리합니다.
+  // 실패하면 가짜 결과를 보여 주지 않고 오류를 던진다. 분석 화면이 "확인에 실패했어요"를 띄운다.
+  // (실패를 "안전"으로 보여 주면 사기 메시지에도 안전이 뜬다.)
   const request = new AbortController();
   const abortRequest = () => request.abort();
   signal?.addEventListener("abort", abortRequest, { once: true });
   const timer = setTimeout(abortRequest, 10000);
 
   try {
-    // 현재 프런트는 마스킹한 text와 여러 images를 보냅니다.
-    // dev의 FastAPI는 text, 단일 image, user_id(기본값 1)를 받으므로 연동할 때 요청 형식을 맞춰야 합니다.
+    // 글은 그대로 보낸다. 백엔드가 사기 이력과 비교한 뒤 가려서 Claude로 보낸다.
+    // 미리 가리면 계좌·번호를 비교할 수 없다.
+    // 백엔드는 사진 여러 장을 images로 받는다.
     const form = new FormData();
-    form.append("text", maskPII(text));
+    if (text?.trim()) form.append("text", text);
     for (const file of files) {
       request.signal.throwIfAborted();
-      form.append("images", await shrink(file), "image.jpg");
+      form.append("images", await shrink(file), file.name || "image.jpg");
     }
 
     const response = await fetch(`${API_URL}/api/analyze`, {
@@ -169,12 +173,7 @@ export async function analyze(text, files, { signal } = {}) {
       signal: request.signal,
     });
     if (!response.ok) throw new Error("분석 요청에 실패했습니다.");
-    // dev 응답은 risk_level(LOW/CAUTION/HIGH)과 detected_at을 반환합니다.
-    // 화면은 데모의 level(low/caution/high), score, reasons[].why 등을 쓰므로 응답 변환이 필요합니다.
-    return await response.json();
-  } catch {
-    signal?.throwIfAborted();
-    return mockAnalyze(text, files);
+    return toScreenResult(await response.json());
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", abortRequest);

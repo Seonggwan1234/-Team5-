@@ -34,7 +34,8 @@ export default function HistoryScreen() {
                 {risk.icon} {risk.label}
               </span>
               <small>
-                {timestamp} · {entry.score}점
+                {timestamp}
+                {entry.score != null && <> · {entry.score}점</>}
               </small>
             </summary>
             <div className="history-entry__original">
