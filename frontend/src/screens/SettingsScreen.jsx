@@ -4,7 +4,7 @@ import FamilyAlertToggle from "../FamilyAlertToggle.jsx";
 import { askPermission } from "../notifications.js";
 
 export default function SettingsScreen() {
-  const { role, resetApp, settings, updateSettings, big, setBig } = useApp();
+  const { role, logout, settings, updateSettings } = useApp();
   const [permission, setPermission] = useState(
     "Notification" in window ? Notification.permission : "미지원",
   );
@@ -33,15 +33,6 @@ export default function SettingsScreen() {
               placeholder="010-0000-0000"
             />
           </div>
-          <div className="card">
-            <b>글씨 크기</b>
-            <button
-              className={"sw " + (big ? "on" : "")}
-              onClick={() => setBig(!big)}
-            >
-              {big ? "크게 보는 중" : "기본"}
-            </button>
-          </div>
         </>
       )}
       {role === "child" && (
@@ -57,14 +48,10 @@ export default function SettingsScreen() {
         </div>
       )}
       <div className="card">
-        <b>앱 초기화</b>
-        <p className="mu">
-          가족 연결, 알림 설정, 받은 알림과 확인 기록을 지우고 처음 화면으로
-          돌아가요.
-        </p>
-        <button className="btn ghost sm" onClick={resetApp}>
-          처음 화면으로
+        <button className="btn ghost sm" onClick={logout}>
+          로그아웃
         </button>
+        <p className="mu">설정과 확인 기록은 이 브라우저에 남아요.</p>
       </div>
     </div>
   );
