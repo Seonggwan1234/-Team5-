@@ -8,9 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from analyzer import validate_result
+from analyzer.contract import REASON_PRIORITY
 from app import config
 from app.main import app
-from app.schemas import ALERT_TEXT, ALERT_TEXT_UNKNOWN, RiskType, now_kst
+from app.schemas import ALERT_TEXT, ALERT_TEXT_UNKNOWN, REASON_LABEL, REASON_WHY, RiskType, now_kst
 
 SECRET = "비밀원문-엄마-나야"
 # A의 가짜 응답에서 HIGH가 나오는 문장
@@ -18,6 +19,10 @@ SCAM = "엄마 나 폰 고장나서 친구 폰으로 연락해. 급하게 송금
 PNG = b"\x89PNG\r\n\x1a\n"
 JPEG = b"\xff\xd8\xff"
 ALERT_FIELDS = {"risk_type", "risk_level", "detected_at", "message"}
+# A와 약속한 네 개. 이 형식이 바뀌면 A·프론트에 먼저 말해야 한다.
+CONTRACT_FIELDS = {"risk_level", "reasons", "actions", "detected_at"}
+# 프론트가 화면에 쓰는 필드. 위의 네 개에서 계산해 덧붙인 것뿐이다.
+UI_FIELDS = {"level", "score", "notifyFamily", "alertType"}
 DEMO_SAMPLES = json.loads(config.DEMO_CACHE_PATH.read_text(encoding="utf-8"))
 DEMO = DEMO_SAMPLES[0]
 
@@ -66,10 +71,16 @@ def alerts(client, guardian_id=1):
     return r.json()
 
 
+def contract_part(payload):
+    """표시용 필드를 뺀, A와 약속한 부분만 꺼낸다."""
+    reasons = [{"type": r["type"], "evidence": r["evidence"]} for r in payload["reasons"]]
+    return {**{k: payload[k] for k in CONTRACT_FIELDS}, "reasons": reasons}
+
+
 def test_high_makes_alert_with_only_allowed_fields(client):
     r = send(client, SECRET)
     assert r.status_code == 200
-    assert set(r.json()) == {"risk_level", "reasons", "actions", "detected_at"}
+    assert set(r.json()) == CONTRACT_FIELDS | UI_FIELDS
     assert r.json()["detected_at"].endswith("+09:00")
     assert r.headers["x-result-source"] == "fake"
     [alert] = alerts(client)
@@ -81,7 +92,48 @@ def test_fake_mode_uses_a_fake_response(client):
     """가짜 모드는 A의 fake_analyze()를 쓰므로 A의 규칙을 그대로 따른다."""
     r = send(client)
     assert r.json()["risk_level"] == "HIGH"
-    validate_result(r.json())
+    validate_result(contract_part(r.json()))
+
+
+# --- 프론트가 화면에 쓰는 필드 -------------------------------------------
+
+
+def test_ui_fields_repeat_the_result_in_the_shape_the_screen_uses(client, real):
+    real(lambda t, i: result("HIGH", "FAMILY_IMPERSONATION", "MONEY_REQUEST"))
+    body = send(client).json()
+    assert body["level"] == "high"
+    assert body["notifyFamily"] is True
+    # 가족에게 간 알림과 같은 문장이어야 화면과 알림이 어긋나지 않는다.
+    assert body["alertType"] == alerts(client)[0]["message"]
+    assert 70 <= body["score"] <= 99
+    first = body["reasons"][0]
+    assert first["label"] == REASON_LABEL[RiskType.FAMILY_IMPERSONATION]
+    assert first["why"] == REASON_WHY[RiskType.FAMILY_IMPERSONATION]
+    assert set(first) == {"type", "evidence", "label", "why"}
+
+
+@pytest.mark.parametrize(
+    "level,expected", [("LOW", "low"), ("CAUTION", "caution"), ("HIGH", "high")]
+)
+def test_level_is_the_same_judgement_in_lower_case(client, monkeypatch, level, expected):
+    monkeypatch.setenv("ANALYZER_FAKE_LEVEL", level)
+    body = send(client).json()
+    assert body["level"] == expected
+    assert body["notifyFamily"] is (level == "HIGH")
+    assert (body["alertType"] is None) is (level != "HIGH")
+
+
+def test_every_risk_type_has_a_label_and_a_reason_to_show():
+    """유형이 늘면 화면 문구도 함께 늘어야 한다. 빠지면 결과 조회가 500이 된다."""
+    assert set(REASON_LABEL) == set(RiskType)
+    assert set(REASON_WHY) == set(RiskType)
+
+
+def test_merge_order_follows_a_priority_list():
+    """근거를 합칠 때 쓰는 순서가 A의 순서와 어긋나면 알림 유형이 달라진다."""
+    from app.schemas import REASON_PRIORITY as B_PRIORITY
+
+    assert [t.value for t in B_PRIORITY] == sorted(REASON_PRIORITY, key=REASON_PRIORITY.get)
 
 
 @pytest.mark.parametrize("level", ["LOW", "CAUTION"])
@@ -255,6 +307,96 @@ def test_formats_a_cannot_read_are_rejected_before_analysis(client, real):
     r = client.post("/api/analyze", files={"image": ("a.heic", heic, "image/heic")})
     assert r.status_code == 415
     assert called == []
+
+
+# --- 사진 여러 장 (프론트는 images로 보낸다) -----------------------------
+
+
+def images(*payloads, field="images"):
+    return [(field, (f"{i}.png", data, "image/png")) for i, data in enumerate(payloads)]
+
+
+def test_frontend_field_name_images_is_accepted(client, real):
+    """프론트는 사진 칸 이름을 images로 보낸다. 받지 못하면 422로 떨어진다."""
+    seen = []
+    real(lambda t, i: seen.append(i) or result("HIGH", "MONEY_REQUEST"))
+    r = client.post("/api/analyze", files=images(PNG + b"one"))
+    assert r.status_code == 200
+    assert seen == [PNG + b"one"]
+
+
+def test_every_image_is_analyzed_not_just_the_first(client, real):
+    """두 번째 사진에만 적힌 사기 계좌를 놓치면 안 된다."""
+
+    def analyze(text, image):
+        if image == PNG + b"account":
+            return result("HIGH", "FRAUD_ACCOUNT")
+        return {"risk_level": "LOW", "reasons": [], "actions": ["위험 신호를 찾지 못했어요"]}
+
+    real(analyze)
+    r = client.post("/api/analyze", files=images(PNG + b"plain", PNG + b"account"))
+    body = r.json()
+    assert body["risk_level"] == "HIGH"
+    assert [x["type"] for x in body["reasons"]] == ["FRAUD_ACCOUNT"]
+    # LOW였던 사진의 "위험 신호를 찾지 못했어요"가 남으면 반대로 안심시킨다.
+    assert body["actions"] == ["멈추세요"]
+    assert [a["risk_type"] for a in alerts(client)] == ["FRAUD_ACCOUNT"]
+
+
+def test_merged_reasons_keep_a_order_and_do_not_repeat(client, real):
+    def analyze(text, image):
+        if image == PNG + b"second":
+            return result("HIGH", "MONEY_REQUEST", "FRAUD_PHONE")
+        return result("HIGH", "MONEY_REQUEST")
+
+    real(analyze)
+    body = client.post("/api/analyze", files=images(PNG + b"first", PNG + b"second")).json()
+    assert [x["type"] for x in body["reasons"]] == ["FRAUD_PHONE", "MONEY_REQUEST"]
+    assert body["actions"] == ["멈추세요"]
+
+
+def test_all_images_low_stays_low_without_reasons(client, real):
+    real(lambda t, i: {"risk_level": "LOW", "reasons": [], "actions": ["다시 확인하세요"]})
+    body = client.post("/api/analyze", files=images(PNG + b"a", PNG + b"b")).json()
+    assert body["risk_level"] == "LOW"
+    assert body["reasons"] == []
+    assert body["actions"] == ["다시 확인하세요"]
+    assert alerts(client) == []
+
+
+def test_images_and_image_can_arrive_together(client, real):
+    seen = []
+    real(lambda t, i: seen.append(i) or result("HIGH", "MONEY_REQUEST"))
+    files = images(PNG + b"b") + [("image", ("a.png", PNG + b"a", "image/png"))]
+    assert client.post("/api/analyze", files=files).status_code == 200
+    assert sorted(seen) == sorted([PNG + b"a", PNG + b"b"])
+
+
+def test_too_many_images_are_rejected_before_analysis(client, real):
+    called = []
+    real(lambda t, i: called.append(1) or result("LOW"))
+    too_many = images(*[PNG + bytes([n]) for n in range(config.MAX_IMAGES + 1)])
+    r = client.post("/api/analyze", files=too_many)
+    assert r.status_code == 413
+    assert called == []
+
+
+def test_one_unreadable_image_rejects_the_whole_request(client, real):
+    called = []
+    real(lambda t, i: called.append(1) or result("LOW"))
+    heic = b"\x00\x00\x00\x18ftypheic"
+    r = client.post("/api/analyze", files=images(PNG + b"ok", heic))
+    assert r.status_code == 415
+    assert called == []
+
+
+def test_several_images_do_not_borrow_a_saved_demo_result(client, real):
+    """저장된 데모는 사진 한 장까지다. 첫 장만 맞다고 보면 엉뚱한 결과가 나간다."""
+    real(boom)
+    r = client.post(
+        "/api/analyze", data={"text": DEMO["text"]}, files=images(PNG + b"a", PNG + b"b")
+    )
+    assert r.status_code == 503
 
 
 def test_input_checks(client):

@@ -25,7 +25,7 @@ docker run --rm -p 8000:8000 safe-family-backend
 
 | 요청 | 하는 일 |
 |---|---|
-| `POST /api/analyze` | 글(`text`)이나 이미지(`image`)를 보내면 위험도를 알려 줍니다. 자동 확인으로 들어온 메시지는 `source=auto`를 함께 보냅니다 |
+| `POST /api/analyze` | 글(`text`)이나 사진(`images`, 최대 3장)을 보내면 위험도를 알려 줍니다. 자동 확인으로 들어온 메시지는 `source=auto`를 함께 보냅니다 |
 | `GET /api/users/1` | 부모님 이름·전화번호, 자동 확인(모니터링) 동의 상태 |
 | `PUT /api/users/1/monitoring` | 자동 확인 켜기·끄기. 예: `{"enabled": false}` |
 | `GET /api/alerts?guardian_id=1` | 가족 알림 목록. 최신순으로 최대 20개. `message`에 보여 줄 문장이 들어 있음 |
@@ -43,6 +43,47 @@ docker run --rm -p 8000:8000 safe-family-backend
 
 ### 프론트엔드가 알아 둘 것
 
+**분석 보내기와 받기**
+
+사진 칸 이름은 `images`입니다. 한 번에 최대 3장까지 받고, 장마다 따로 확인한 뒤 합칩니다
+(위험도는 가장 높은 것, 근거는 중요한 것부터 3개). 한 장만 보낼 때는 `image`도 됩니다.
+
+```js
+const form = new FormData();
+form.append("text", 마스킹한_글);
+for (const file of files) form.append("images", file);
+await fetch(`${API_URL}/api/analyze`, { method: "POST", body: form });
+```
+
+응답입니다. 앞의 네 개가 A와 약속한 형식이고, 뒤의 네 개는 화면에서 바로 쓰라고 덧붙인 값입니다.
+
+```json
+{
+  "risk_level": "HIGH",
+  "reasons": [
+    {
+      "type": "FAMILY_IMPERSONATION",
+      "evidence": "처음 보는 번호인데 자녀라고 하면서 폰이 고장났다고 해요",
+      "label": "가족 사칭 의심",
+      "why": "처음 보는 번호로 가족인 척 연락하는 대표적인 수법이에요."
+    }
+  ],
+  "actions": ["답장하지 말고, 저장해 둔 번호로 가족에게 직접 전화하세요"],
+  "detected_at": "2026-12-04T15:44:03+09:00",
+  "level": "high",
+  "score": 91,
+  "notifyFamily": true,
+  "alertType": "가족을 사칭한 의심 메시지가 감지됐습니다"
+}
+```
+
+- `level`은 `risk_level`을 소문자로 한 것입니다. 둘은 늘 같은 값입니다.
+- **근거 제목은 `label`을 쓰세요.** `type`은 기계용 이름이라 화면에 그대로 띄우면 `FAMILY_IMPERSONATION`이 보입니다.
+- `score`는 **막대 그림에만** 쓰는 값입니다(0~99). 판정은 `level`로 합니다.
+- `notifyFamily`가 `true`면 서버가 이미 가족에게 알림을 넣은 뒤입니다. 프론트가 따로 보낼 필요가 없습니다.
+- `alertType`은 가족에게 간 문장과 같습니다. `HIGH`가 아니면 `null`입니다.
+- 사진 속 글자(`ocr`)와 AI 생성 의심도(`aiImage`)는 아직 응답에 없습니다. 있을 때만 그리도록 해 두세요.
+
 **문자·메신저 자동 확인(모니터링)**
 
 - 가상 메신저 화면에 메시지가 도착하면 `source=auto`를 붙여 `/api/analyze`로 보냅니다.
@@ -56,7 +97,10 @@ docker run --rm -p 8000:8000 safe-family-backend
 - 가족 화면은 `/api/alerts`를 2초마다 부르면 됩니다.
 - 알림 화면에는 `message`를 그대로 보여 주면 됩니다. 문장은 A의 `analyzer/SCHEMA.md`에서 가져왔습니다.
 - 알림의 `risk_type`은 `null`일 수 있습니다. 이때도 `message`에는 문장이 들어 있습니다.
-- 사진은 JPG·PNG·GIF·WebP만 받습니다. 아이폰 HEIC 사진 등은 `415`로 거절합니다.
+- 사진은 JPG·PNG·GIF·WebP만 받습니다. 아이폰 HEIC 사진 등은 `415`로 거절합니다. 한 장이라도 읽을 수 없으면 요청 전체가 `415`입니다.
+- 사진이 4장 이상이면 `413`입니다. 사진마다 분석을 한 번씩 하므로 8초 예산을 넘기지 않으려는 제한입니다.
+- 실제 서버에 붙일 때는 프론트 `.env`에 `VITE_USE_MOCK=false`를 넣어야 합니다. 기본값은 모의 분석입니다.
+- 호출이 실패하면 프론트가 조용히 모의 분석으로 돌아갑니다. 붙었는지 확인할 때는 응답의 `X-Result-Source` 헤더를 보세요.
 - 오류는 `{"detail": "안내 문구"}`로 옵니다. 단, 422는 `detail`이 목록입니다.
 - `503`은 분석에 실패했다는 뜻입니다. **안전하다고 보여 주면 안 됩니다.**
 - 이미지를 줄이거나 다시 저장하지 말고 원본 그대로 보내 주세요. 파일이 달라지면 이미지 데모의 저장된 결과를 못 찾습니다.
