@@ -161,6 +161,19 @@ def verify(
             )
             break
 
+    # A shortener hides where the link goes, so neither the user nor this code
+    # can check it. Worth saying only when the link is not already on the
+    # blocked list: one link should not draw two complaints.
+    if found.shortened_urls and not any(
+        r["type"] == "MALICIOUS_URL" for r in result.reasons
+    ):
+        result.reasons.append(
+            {
+                "type": "SUSPICIOUS_LINK",
+                "evidence": "주소를 줄여 놓아서 어디로 가는지 알 수 없어요",
+            }
+        )
+
     inst = find_institution(text or "", institution_hints)
     result.institution = inst
     if inst is None:

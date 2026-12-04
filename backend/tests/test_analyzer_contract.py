@@ -229,15 +229,48 @@ def test_validate_rejects_duplicate_reason_types():
         validate_result(result)
 
 
-def test_institution_advice_needs_official_contact():
+def test_institution_advice_names_the_confirmed_number():
     reasons = [{"type": "INSTITUTION_IMPERSONATION", "evidence": "a"}]
-    with pytest.raises(ValueError):
-        build_result(reasons)
     result = build_result(
         reasons, institution={"name": "국민건강보험공단", "phone": "1577-1000"}
     )
     assert "1577-1000" in result["actions"][0]
     assert "{" not in result["actions"][0]
+
+
+def test_institution_advice_without_a_confirmed_number_sends_to_the_homepage():
+    result = build_result(
+        [{"type": "INSTITUTION_IMPERSONATION", "evidence": "a"}],
+        institution={"name": "어느기관"},
+    )
+    assert "어느기관" in result["actions"][0]
+    assert "홈페이지" in result["actions"][0]
+    assert "{" not in result["actions"][0]
+
+
+def test_institution_advice_survives_an_institution_we_do_not_know():
+    # Real cases name "환경관리과" or "서민금융지원" - nothing our list carries.
+    # This used to raise, and the whole message came back as a 503.
+    result = build_result([{"type": "INSTITUTION_IMPERSONATION", "evidence": "a"}])
+    assert result["risk_level"] == "CAUTION"
+    assert result["reasons"][0]["type"] == "INSTITUTION_IMPERSONATION"
+    assert len(result["actions"]) == 1
+    assert "홈페이지" in result["actions"][0]
+    assert "{" not in result["actions"][0]
+
+
+def test_a_placeholder_phrase_on_another_type_still_fails_loudly():
+    # The filler only knows how to write institution advice. If a phrase for
+    # some other type ever gains a placeholder, that has to be noticed.
+    import analyzer.contract as contract
+
+    original = contract.ACTION_TEXT["MONEY_REQUEST"]
+    contract.ACTION_TEXT["MONEY_REQUEST"] = "{기관명}에 확인하세요"
+    try:
+        with pytest.raises(ValueError):
+            build_result([{"type": "MONEY_REQUEST", "evidence": "a"}])
+    finally:
+        contract.ACTION_TEXT["MONEY_REQUEST"] = original
 
 
 def test_validate_rejects_unfilled_placeholder():

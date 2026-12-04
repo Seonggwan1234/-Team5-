@@ -116,10 +116,25 @@ def test_every_official_number_records_where_it_was_checked():
             assert entry.get("source", "").startswith("http"), entry["institution"]
 
 
-def test_shortened_url_alone_does_not_score():
+def test_shortened_url_is_a_reason_on_its_own():
+    # Real cases: 부고·청첩장 사칭은 돈도 기관도 내세우지 않고 링크만 보낸다.
     result = run("확인 https://bit.ly/3xYz")
-    assert result.reasons == []
+    assert [r["type"] for r in result.reasons] == ["SUSPICIOUS_LINK"]
     assert result.shortened_url_seen is True
+
+
+def test_a_plain_url_is_not_a_suspicious_link():
+    result = run("확인 https://www.nhis.or.kr/notice")
+    assert result.reasons == []
+    assert result.shortened_url_seen is False
+
+
+def test_a_blocked_shortened_url_draws_one_complaint_not_two():
+    # The link is already on the blocked list; saying it twice wastes one of
+    # the three reason slots.
+    result = run("확인 http://nhis-refund.example/a")
+    types = [r["type"] for r in result.reasons]
+    assert "SUSPICIOUS_LINK" not in types
 
 
 def test_every_official_entry_has_the_fields_verify_needs():

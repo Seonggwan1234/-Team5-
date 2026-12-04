@@ -15,9 +15,21 @@ DATA = json.loads(SAMPLES.read_text(encoding="utf-8"))
 GROUPS = ("scam", "legit")
 
 
-def test_both_groups_have_ten():
+def test_both_groups_are_big_enough_to_mean_something():
+    # Ten was the number the task list asked for. Samples get added when a
+    # real case shows a gap, so the check is a floor, not a count.
     for group in GROUPS:
-        assert len(DATA[group]) == 10, group
+        assert len(DATA[group]) >= 10, group
+
+
+def test_some_legit_messages_carry_a_shortened_link():
+    # A shortened link is a SUSPICIOUS_LINK reason on its own. Without legit
+    # messages that use one, the false-positive number means nothing: real
+    # 예약·요금·도서관 안내 문자가 단축 주소를 쓴다.
+    from analyzer.extract import extract
+
+    shortened = [s for s in DATA["legit"] if extract(s["text"]).shortened_urls]
+    assert len(shortened) >= 5
 
 
 @pytest.mark.parametrize("group", GROUPS)

@@ -25,6 +25,7 @@ ReasonType = Literal[
     "MALICIOUS_URL",
     "MONEY_REQUEST",
     "PERSONAL_INFO_REQUEST",
+    "SUSPICIOUS_LINK",  # a shortener: the destination cannot be read
     "MANIPULATED_IMAGE",
 ]
 
@@ -37,7 +38,8 @@ REASON_PRIORITY: Dict[str, int] = {
     "MALICIOUS_URL": 4,
     "MONEY_REQUEST": 5,
     "PERSONAL_INFO_REQUEST": 6,
-    "MANIPULATED_IMAGE": 7,
+    "SUSPICIOUS_LINK": 7,
+    "MANIPULATED_IMAGE": 8,
 }
 
 # Code-verified matches score 4 and decide HIGH on their own. LLM judgements
@@ -50,6 +52,11 @@ REASON_SCORE: Dict[str, int] = {
     "INSTITUTION_IMPERSONATION": 2,
     "MONEY_REQUEST": 2,
     "PERSONAL_INFO_REQUEST": 2,
+    # A shortened link hides where it goes. On its own that is a reason to
+    # slow down, not proof of fraud, so it scores like a judgement: CAUTION
+    # alone, HIGH only next to something else. Family alerts fire on HIGH, so
+    # a false positive here never reaches the child.
+    "SUSPICIOUS_LINK": 2,
     "MANIPULATED_IMAGE": 0,  # shown as a reason, never raises risk_level
 }
 
@@ -66,6 +73,7 @@ ACTION_TEXT: Dict[str, str] = {
     "MONEY_REQUEST": "송금을 멈추세요",
     # Covers app-install requests too, until APP_INSTALL_REQUEST is agreed.
     "PERSONAL_INFO_REQUEST": "신분증 사진·비밀번호·인증번호를 보내거나, 문자로 받은 앱을 설치하지 마세요",
+    "SUSPICIOUS_LINK": "줄여 놓은 주소라 어디로 가는지 알 수 없어요. 누르지 말고 보낸 곳에 직접 확인하세요",
     "MANIPULATED_IMAGE": "",  # no advice, by design
 }
 
@@ -75,6 +83,14 @@ LOW_ACTION = "위험 신호를 찾지 못했어요. 돈이나 개인정보를 �
 # homepage. Sending someone to a wrong number is worse than no number.
 INSTITUTION_ACTION_NO_PHONE = (
     "문자의 전화번호 말고, {기관명} 공식 홈페이지에서 대표번호를 찾아 확인하세요"
+)
+
+# Used when the message impersonates an institution we have no entry for: a
+# local office, or a name the sender made up. Scammers are not limited to the
+# institutions on our list - real cases name "환경관리과" or "서민금융지원" -
+# so the advice has to stand without a name or a number.
+INSTITUTION_ACTION_UNKNOWN = (
+    "문자에 적힌 번호로 전화하지 말고, 그 기관 공식 홈페이지에서 대표번호를 찾아 확인하세요"
 )
 
 MAX_REASONS = 3
@@ -209,6 +225,29 @@ def validate_result(result: Dict[str, Any]) -> None:
         _fail("detected_at must carry a +09:00 offset")
 
 
+def _institution_advice(
+    reason_type: str, institution: Optional[Dict[str, str]]
+) -> str:
+    """Advice for a reason whose phrase names an institution.
+
+    Three cases, least to best known:
+      - no entry at all: the sender named something our list does not carry,
+        or invented a name. Say what to do without naming anything.
+      - an entry with no confirmed number: name the institution and send the
+        user to its homepage.
+      - a confirmed entry: name the number to call.
+    """
+    if reason_type != "INSTITUTION_IMPERSONATION":
+        raise ValueError(f"{reason_type} advice has a placeholder but no filler")
+    if not institution:
+        return INSTITUTION_ACTION_UNKNOWN
+    if institution.get("phone"):
+        return ACTION_TEXT[reason_type].format(
+            기관명=institution["name"], 번호=institution["phone"]
+        )
+    return INSTITUTION_ACTION_NO_PHONE.format(기관명=institution["name"])
+
+
 def build_result(
     reasons: List[Dict[str, Any]],
     actions: Optional[List[str]] = None,
@@ -217,11 +256,12 @@ def build_result(
 ) -> AnalysisResult:
     """Assemble a valid result: sort reasons, score, pick actions, stamp time.
 
-    `institution` comes from the official contact list and is required when the
-    reasons include INSTITUTION_IMPERSONATION. With {"name", "phone"} the
-    advice names the number to call; with {"name"} alone - an entry not yet
-    confirmed on the institution's homepage - it tells the user to look the
-    number up instead of printing one we are not sure about.
+    `institution` comes from the official contact list. With {"name", "phone"}
+    the advice for INSTITUTION_IMPERSONATION names the number to call; with
+    {"name"} alone - an entry not yet confirmed on the institution's homepage -
+    it tells the user to look the number up instead of printing one we are not
+    sure about; with nothing at all - a name our list does not carry, or one
+    the sender invented - it says to look it up without naming the institution.
     """
     ordered = sort_reasons(reasons)
     level = level_for(score(ordered))
@@ -234,18 +274,7 @@ def build_result(
             if not text:
                 continue
             if "{" in text:
-                if not institution:
-                    raise ValueError(
-                        f"{reason['type']} advice needs institution {{name, phone}}"
-                    )
-                if institution.get("phone"):
-                    text = text.format(
-                        기관명=institution["name"], 번호=institution["phone"]
-                    )
-                else:
-                    text = INSTITUTION_ACTION_NO_PHONE.format(
-                        기관명=institution["name"]
-                    )
+                text = _institution_advice(reason["type"], institution)
             actions.append(text)
         if not actions:
             actions = [LOW_ACTION]
