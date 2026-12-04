@@ -86,24 +86,37 @@ def _host_matches(host: str, known: str) -> bool:
     return bool(known) and (host == known or host.endswith("." + known))
 
 
-def find_institution(text: str) -> Optional[Institution]:
+def find_institution(
+    text: str, hints: Optional[List[str]] = None
+) -> Optional[Institution]:
     """The institution the message claims to be, by name or common short form.
 
     Longest mention first, so "국민건강보험공단" wins over "건강보험".
+    `hints` are institution names read off an image, where there is no message
+    text to search.
     """
-    if not text:
+    haystack = " ".join([text or ""] + list(hints or []))
+    if not haystack.strip():
         return None
     best: Optional[Institution] = None
     best_len = 0
     for inst in load_lists()["institutions"]:  # type: ignore[index]
         for mention in inst.mentions:
-            if mention and mention in text and len(mention) > best_len:
+            if mention and mention in haystack and len(mention) > best_len:
                 best, best_len = inst, len(mention)
     return best
 
 
-def verify(found: Extracted, text: Optional[str]) -> VerifyResult:
-    """Compare the extracted identifiers with the lists. Code decides here."""
+def verify(
+    found: Extracted,
+    text: Optional[str],
+    institution_hints: Optional[List[str]] = None,
+) -> VerifyResult:
+    """Compare the extracted identifiers with the lists. Code decides here.
+
+    `institution_hints` carries institution names Claude read off an image,
+    for the path where there is no message text to search.
+    """
     lists = load_lists()
     result = VerifyResult(shortened_url_seen=bool(found.shortened_urls))
 
@@ -138,7 +151,7 @@ def verify(found: Extracted, text: Optional[str]) -> VerifyResult:
             )
             break
 
-    inst = find_institution(text or "")
+    inst = find_institution(text or "", institution_hints)
     result.institution = inst
     if inst is None:
         return result

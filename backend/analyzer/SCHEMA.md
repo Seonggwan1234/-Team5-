@@ -65,22 +65,34 @@ result = analyze(text="엄마 나 폰 고장나서...", image=image_bytes)  # �
 
 ## 4. 처리 순서
 
+기준: 「SAFE FAMILY API 정리 (Claude 기준)」. 경로가 두 개다.
+
+**글만 들어온 경우**
 ```
-이미지 → ocr.py(3초) ┐
-                     ├→ extract.py → verify.py → mask.py → llm.py(4초) → contract.build_result()
-텍스트 ──────────────┘     추출         대조        마스킹      판정           점수·정렬·문구·시각
+extract.py → verify.py → mask.py → llm.py(7초) → contract.build_result()
+  추출         대조        마스킹      판정           점수·정렬·문구·시각
+```
+
+**이미지가 들어온 경우**
+```
+llm.py(7초) → verify.py → contract.build_result()
+Claude 1회     대조          점수·정렬·문구·시각
+(이미지 + 마스킹된 글)
 ```
 
 **대조(verify)가 마스킹(mask)보다 먼저여야 한다.** 순서를 바꾸면 계좌·번호가 이미 `[계좌]`로 바뀌어 사기 이력과 대조할 수 없다.
+
+이미지 경로에서는 Claude가 글자를 읽고 의미를 판단하는 일을 **한 번의 호출로** 처리한다. 별도 OCR 서비스가 없다. Claude가 읽어 온 번호·계좌·주소를 코드가 받아서 목록과 대조한다.
 
 | 모듈 | 하는 일 | 상태 |
 |---|---|---|
 | `extract.py` | 전화·계좌·URL·주민번호를 정규식으로 찾고 **문자 위치(span)까지 보관** | 완료 |
 | `verify.py` | 사기 이력·차단 목록·공식 기관 번호·도메인 대조. **코드가 판단** | 완료 |
-| `mask.py` | `extract`가 찾은 span을 그대로 써서 치환. LLM에는 이것만 보냄 | 완료 |
-| `llm.py` | 가족 사칭·기관 사칭·송금 요구·개인정보 요구 4가지만 판단 | 완료 |
+| `mask.py` | `extract`가 찾은 span을 그대로 써서 치환. 외부로는 이것만 나감 | 완료 |
+| `llm.py` | Claude 호출. 글자 읽기(`extracted`) + 네 가지 판단(`signals`) | 완료 |
 | `engine.py` | 위 전부를 묶은 실제 `analyze()` | 완료 |
-| `ocr.py` | 이미지 → 텍스트 | 미작업 (제공자 미정) |
+| 생성 탐지 | Sightengine `genai`. 0점, 참고 표시만 | 미작업 (버릴 1순위) |
+| 예비 OCR | Upstage. Claude가 숫자를 흐리게 읽을 때만 | 미작업 (예비) |
 
 ### 정규식에서 주의한 것
 
@@ -89,25 +101,33 @@ result = analyze(text="엄마 나 폰 고장나서...", image=image_bytes)  # �
 - 계좌는 숫자 10~16자리만 인정한다. 그 아래는 날짜(`2026-12-04`)나 금액이다.
 - URL을 가장 먼저 찾는다. 링크 안의 숫자가 계좌로 잡히면 안 된다.
 
-### LLM 호출에서 바뀐 것 — **`temperature`를 쓸 수 없다**
+### Claude 호출에서 바뀐 것 — **`temperature`를 쓸 수 없다**
 
-v2 문서는 "temperature 0으로 설정"이라고 적었지만 **Claude Opus 5는 `temperature`·`top_p`를 보내면 400**이다. 이 파라미터는 모델에서 제거됐다. 대신:
+v2 문서는 "temperature 0으로 설정"이라고 적었지만 **`claude-opus-5`는 `temperature`·`top_p`를 보내면 400**이다. 이 파라미터는 모델에서 제거됐다. 대신:
 
 | 원래 의도 | 실제 방법 |
 |---|---|
 | 출력 흔들림 방지 | `output_config.format` = JSON 스키마. 모델이 형식을 벗어날 수 없다 |
 | 같은 입력 → 같은 출력 | 스키마 + `effort: "low"` + `thinking: disabled` |
-| JSON 파싱 실패 시 1회 재시도 | 그대로 유지. 단 스키마 제약이 있어 거의 발생하지 않는다 |
+| JSON 파싱 실패 시 1회 재시도 | **하지 않는다.** 7초 타임아웃 뒤 재시도하면 8초 예산을 넘긴다 (`max_retries=0`) |
 
-모델이 하는 일은 **네 가지 예/아니오 판단뿐**이다. `risk_level`도 `actions` 문구도 모델이 쓰지 않는다. 점수는 `contract.py`가, 문구는 `ACTION_TEXT`가 만든다.
+모델이 하는 일은 **글자 읽기와 네 가지 예/아니오 판단뿐**이다. `risk_level`도 `actions` 문구도 모델이 쓰지 않는다. 점수는 `contract.py`가, 문구는 `ACTION_TEXT`가 만든다. 같은 입력에 항상 같은 안내 문장이 나오고, 원문 한 조각도 가족 알림에 섞이지 않는다.
 
-거부(`stop_reason: "refusal"`)가 오면 `LOW`가 아니라 `AnalysisError`를 던진다. **서버측 fallback은 켜지 않았다** — 8초 예산 안에서 모델을 두 번 돌릴 수 없기 때문이다. 필요하면 `llm.py`에서 `fallbacks="default"` + 베타 헤더 `server-side-fallback-2026-07-01`을 추가하면 된다.
+거부(`stop_reason: "refusal"`)가 오면 `LOW`가 아니라 `AnalysisError`를 던진다. **서버측 fallback은 켜지 않았다** — 8초 예산 안에서 모델을 두 번 돌릴 수 없기 때문이다.
 
 ### 이름 마스킹의 한계
 
-`입금주`, `예금주`, `받는분`, `이름` 같은 **라벨 뒤에 오는 2~4음절만** 가린다. 문장 중간의 맨 이름("철수가 전화했어")은 못 가린다. 정규식으로는 불가능하다. 발표에서 "모든 개인정보 마스킹"이라고 말하면 안 된다.
+`입금주`, `예금주`, `받는분`, `이름` 같은 **라벨 뒤에 오는 2~4음절만** 가린다. 문장 중간의 맨 이름("철수가 전화했어")은 못 가린다. 정규식으로는 불가능하다.
 
-`mask.leaks(masked)`가 마스킹 후에도 남은 식별자를 돌려준다. LLM 호출 전에 이걸로 한 번 더 막는다.
+`mask.leaks(masked)`가 마스킹 후에도 남은 식별자를 돌려준다. **모델 호출 전에 이걸로 한 번 더 막고, 하나라도 남아 있으면 호출 자체를 중단한다.**
+
+### 이미지는 가릴 수 없다
+
+이미지는 **원본 그대로 Claude로 나간다.** 피할 수 없다. 이미지 경로에서는 Claude 응답의 `extracted`에 계좌·전화번호 원본이 들어 있다. 로그에 쓰지 않고, 대조가 끝나면 버린다.
+
+발표에서 쓸 정확한 표현:
+
+> 글은 이름·전화번호·계좌번호를 가린 뒤 전송, 이미지는 원본 전송
 
 ### 공식 기관 번호의 `verified` 플래그
 
@@ -174,6 +194,9 @@ ANALYZER_FAKE_DELAY=3      # 초
 | 5 | 가족 알림 문구 | **B가 만든다.** 응답에 `family_summary` 없음. 아래 매핑 표를 그대로 쓰면 된다 |
 | 6 | `official_contact` 필드 | **만들지 않음.** `schemas.py`에 없으므로 기관 대표번호는 `actions` 문장 안에 넣는다 |
 | 7 | `backend/data/mock_fraud.json` | **B의 파일을 A가 이어받아 채운다.** 키 구조(`fraud_accounts`, `fraud_phones`, `blocked_urls`, `official_phones`)는 B가 만든 그대로 유지 |
+| 9 | LLM 모델 | **`claude-opus-5`.** API 정리 문서의 `claude-haiku-5-5`·`claude-sonnet-5-5`는 **존재하지 않는 ID**다. 실제 Haiku는 `claude-haiku-4-5`($1/$5) 하나뿐이고, 그 모델은 `output_config.effort`를 받지 않는 대신 `temperature`를 받는다 — 호출 코드가 달라진다 |
+| 10 | `actions` 문구 주인 | **코드 고정 문구(`ACTION_TEXT`).** API 정리 문서 §2는 Claude가 쓰게 했지만, 같은 입력에 같은 문장이 나와야 하고 원문이 섞이면 안 되므로 기존 방침을 유지했다 |
+| 11 | 이미지 글자 읽기 | **Claude 1회 호출.** 별도 OCR 서비스를 쓰지 않는다. Upstage는 Claude가 숫자를 흐리게 읽을 때만 쓰는 예비 경로 |
 | 8 | 입력 한도 | **B와 동일.** `MAX_TEXT_LENGTH=10000`, `MAX_IMAGE_BYTES=10MB`. `check_input()`이 A에서도 같은 기준으로 막는다 |
 
 ### 5번용 — `risk_type` → 가족 알림 문구 (B가 복사해서 쓰면 됨)

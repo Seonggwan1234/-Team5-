@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 # Hangul counts as a word character, so \b does not fire between a digit and
 # the particle in "5678로". These guards use "not another digit or hyphen"
@@ -82,6 +82,26 @@ class Extracted:
 
     def has_any(self) -> bool:
         return bool(self.phones or self.accounts or self.urls or self.rrns)
+
+    @classmethod
+    def from_lists(
+        cls,
+        phones: Optional[List[str]] = None,
+        accounts: Optional[List[str]] = None,
+        urls: Optional[List[str]] = None,
+    ) -> "Extracted":
+        """Build a result from identifiers someone else read off an image.
+
+        There are no spans: these were never located in a string, so there is
+        nothing for mask.py to blank. The image went out unmasked either way.
+        """
+        found = cls(
+            phones=list(phones or []),
+            accounts=list(accounts or []),
+            urls=list(urls or []),
+        )
+        found.shortened_urls = [u for u in found.urls if is_shortened(u)]
+        return found
 
     def as_dict(self) -> Dict[str, List[str]]:
         return {

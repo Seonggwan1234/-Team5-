@@ -1,9 +1,13 @@
-"""The real analyze() end to end, with the LLM step stubbed out."""
+"""The real analyze() end to end, with the Claude call stubbed out."""
 import pytest
 
 from analyzer import AnalysisError, validate_result
 from analyzer.contract import MAX_TEXT_LENGTH
 from analyzer.engine import analyze
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"fake png body"
+
+EMPTY_EXTRACTED = {"phones": [], "accounts": [], "urls": [], "institutions": []}
 
 
 @pytest.fixture(autouse=True)
@@ -12,10 +16,20 @@ def no_llm(monkeypatch):
     monkeypatch.setenv("ANALYZER_SKIP_LLM", "1")
 
 
-def stub_llm(monkeypatch, reasons):
+def stub_ask(monkeypatch, reasons=None, extracted=None, capture=None):
+    """Replace the Claude call. `capture` receives (masked, image)."""
     monkeypatch.delenv("ANALYZER_SKIP_LLM", raising=False)
-    monkeypatch.setattr("analyzer.engine.judge", lambda masked: reasons)
 
+    def fake_ask(masked=None, image=None, client=None):
+        if capture is not None:
+            capture["masked"] = masked
+            capture["image"] = image
+        return {**EMPTY_EXTRACTED, **(extracted or {})}, list(reasons or [])
+
+    monkeypatch.setattr("analyzer.engine.ask", fake_ask)
+
+
+# --- text path ------------------------------------------------------------
 
 def test_fraud_account_alone_is_high():
     result = analyze(text="가상은행 000-0000-0001-01로 50만원 보내줘")
@@ -32,9 +46,9 @@ def test_clean_message_is_low():
 
 
 def test_llm_reasons_are_added(monkeypatch):
-    stub_llm(
+    stub_ask(
         monkeypatch,
-        [
+        reasons=[
             {"type": "FAMILY_IMPERSONATION", "evidence": "자녀라면서 번호가 바뀌었다고 해요"},
             {"type": "MONEY_REQUEST", "evidence": "급하게 돈을 보내 달라고 해요"},
         ],
@@ -49,9 +63,9 @@ def test_llm_reasons_are_added(monkeypatch):
 
 
 def test_code_reason_wins_over_the_llm_on_the_same_type(monkeypatch):
-    stub_llm(
+    stub_ask(
         monkeypatch,
-        [{"type": "INSTITUTION_IMPERSONATION", "evidence": "모델이 쓴 문장"}],
+        reasons=[{"type": "INSTITUTION_IMPERSONATION", "evidence": "모델이 쓴 문장"}],
     )
     result = analyze(text="[국민건강보험공단] 환급금 https://nhis-refund.example/a")
     hits = [r for r in result["reasons"] if r["type"] == "INSTITUTION_IMPERSONATION"]
@@ -60,9 +74,9 @@ def test_code_reason_wins_over_the_llm_on_the_same_type(monkeypatch):
 
 
 def test_reasons_are_capped_at_three(monkeypatch):
-    stub_llm(
+    stub_ask(
         monkeypatch,
-        [
+        reasons=[
             {"type": "FAMILY_IMPERSONATION", "evidence": "a"},
             {"type": "MONEY_REQUEST", "evidence": "b"},
             {"type": "PERSONAL_INFO_REQUEST", "evidence": "c"},
@@ -76,35 +90,75 @@ def test_reasons_are_capped_at_three(monkeypatch):
 def test_llm_failure_is_not_swallowed(monkeypatch):
     monkeypatch.delenv("ANALYZER_SKIP_LLM", raising=False)
 
-    def boom(masked):
+    def boom(masked=None, image=None, client=None):
         raise AnalysisError("모델 호출이 실패했습니다")
 
-    monkeypatch.setattr("analyzer.engine.judge", boom)
+    monkeypatch.setattr("analyzer.engine.ask", boom)
     with pytest.raises(AnalysisError):
         analyze(text="엄마 나 폰 고장났어")
 
 
-def test_the_llm_only_sees_masked_text(monkeypatch):
-    monkeypatch.delenv("ANALYZER_SKIP_LLM", raising=False)
+def test_the_model_only_sees_masked_text(monkeypatch):
     seen = {}
-
-    def capture(masked):
-        seen["text"] = masked
-        return []
-
-    monkeypatch.setattr("analyzer.engine.judge", capture)
+    stub_ask(monkeypatch, capture=seen)
     analyze(text="입금주 김철수 010-1234-5678 계좌 123456-78-901234 http://a.example")
     for digit in "0123456789":
-        assert digit not in seen["text"]
-    assert "김철수" not in seen["text"]
-    assert "a.example" not in seen["text"]
+        assert digit not in seen["masked"]
+    assert "김철수" not in seen["masked"]
+    assert "a.example" not in seen["masked"]
+    assert seen["image"] is None
 
 
-def test_image_without_text_says_ocr_is_missing():
+# --- image path -----------------------------------------------------------
+
+def test_image_identifiers_are_checked_against_the_fraud_lists(monkeypatch):
+    # Claude reads the account off the screenshot; code decides it is fraud.
+    stub_ask(monkeypatch, extracted={"accounts": ["000-0000-0001-01"]})
+    result = analyze(image=PNG)
+    validate_result(result)
+    assert result["risk_level"] == "HIGH"
+    assert result["reasons"][0]["type"] == "FRAUD_ACCOUNT"
+
+
+def test_image_institution_hint_drives_the_official_check(monkeypatch):
+    stub_ask(
+        monkeypatch,
+        extracted={
+            "institutions": ["국민건강보험공단"],
+            "urls": ["https://nhis-refund.example/a"],
+        },
+    )
+    result = analyze(image=PNG)
+    types = [r["type"] for r in result["reasons"]]
+    assert "INSTITUTION_IMPERSONATION" in types
+    assert "공식 홈페이지" in " ".join(result["actions"])
+
+
+def test_image_with_no_findings_is_low(monkeypatch):
+    stub_ask(monkeypatch)
+    result = analyze(image=PNG)
+    validate_result(result)
+    assert result["risk_level"] == "LOW"
+
+
+def test_text_alongside_an_image_is_masked(monkeypatch):
+    seen = {}
+    stub_ask(monkeypatch, capture=seen)
+    analyze(text="입금주 김철수 010-1234-5678", image=PNG)
+    assert seen["image"] == PNG
+    assert "김철수" not in seen["masked"]
+    for digit in "0123456789":
+        assert digit not in seen["masked"]
+
+
+def test_image_needs_the_model():
+    # ANALYZER_SKIP_LLM=1 from the fixture: nothing can read the image.
     with pytest.raises(AnalysisError) as exc:
-        analyze(image=b"\x89PNG not really a png")
-    assert "OCR" in str(exc.value)
+        analyze(image=PNG)
+    assert "ANALYZER_SKIP_LLM" in str(exc.value)
 
+
+# --- input guards ---------------------------------------------------------
 
 def test_empty_input_raises_value_error():
     with pytest.raises(ValueError):

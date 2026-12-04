@@ -1,10 +1,18 @@
-"""The real analyze(): extract -> verify -> mask -> LLM -> score.
+"""The real analyze(). Two paths in, one scored result out.
 
-Order is not negotiable. verify() needs the real digits, so masking has to come
-after it, and the LLM only ever sees the masked text.
+Text path:
+    extract -> verify -> mask -> Claude -> score
+    verify() needs the real digits, so masking comes after it, and only the
+    masked text ever leaves the process.
 
-Failure is loud. A message that could not be analysed is not a safe message, so
-every path out of here either returns a scored result or raises AnalysisError.
+Image path:
+    Claude (image + masked text) -> verify on what Claude read -> score
+    There is no separate OCR service; Claude reads the image and judges it in
+    one call. The image goes out unmasked - that cannot be avoided, and the
+    demo script has to say so.
+
+Failure is loud. A message that could not be analysed is not a safe message,
+so every path out of here either returns a scored result or raises.
 """
 from __future__ import annotations
 
@@ -12,14 +20,14 @@ import os
 from typing import Dict, List, Optional
 
 from .contract import AnalysisError, AnalysisResult, build_result, check_input
-from .extract import extract
-from .llm import judge
+from .extract import Extracted, extract
+from .llm import ask
 from .mask import leaks, mask_text
 from .verify import verify
 
 
 def _merge(code_reasons: List[Dict[str, str]], llm_reasons: List[Dict[str, str]]):
-    """Code-verified reasons win over the model's on the same type."""
+    """Code-verified reasons win over Claude's on the same type."""
     merged = list(code_reasons)
     seen = {r["type"] for r in merged}
     for reason in llm_reasons:
@@ -29,30 +37,58 @@ def _merge(code_reasons: List[Dict[str, str]], llm_reasons: List[Dict[str, str]]
     return merged
 
 
-def analyze(text: Optional[str] = None, image: Optional[bytes] = None) -> AnalysisResult:
-    """Judge one message. `text`, `image`, or both; at least one is required."""
-    check_input(text, image)
+def _skip_llm() -> bool:
+    return os.getenv("ANALYZER_SKIP_LLM") == "1"
 
-    if image is not None:
-        # OCR is not wired yet. Saying so beats quietly judging an empty string
-        # and reporting LOW for an image nobody looked at.
-        if not text:
-            raise AnalysisError("이미지 분석은 아직 연결되지 않았습니다 (OCR 미구현)")
 
-    found = extract(text)
-    checked = verify(found, text)          # real digits still present here
+def _masked_for_llm(text: Optional[str], found: Extracted) -> str:
+    """Mask, then refuse to send anything a regex gap left behind."""
     masked = mask_text(text, found)
-
-    # Second line of defence: never let an identifier reach the network, even
-    # if a regex gap let one through masking.
     still_visible = leaks(masked)
     if still_visible:
         raise AnalysisError(f"마스킹되지 않은 식별자가 {len(still_visible)}건 남았습니다")
+    return masked
 
-    if os.getenv("ANALYZER_SKIP_LLM") == "1":
-        llm_reasons: List[Dict[str, str]] = []
-    else:
-        llm_reasons = judge(masked)
+
+def _analyze_text(text: str) -> AnalysisResult:
+    found = extract(text)
+    checked = verify(found, text)          # real digits still present here
+    masked = _masked_for_llm(text, found)
+
+    llm_reasons: List[Dict[str, str]] = []
+    if not _skip_llm():
+        llm_reasons = ask(masked=masked)[1]
 
     reasons = _merge(checked.reasons, llm_reasons)
     return build_result(reasons, institution=checked.institution_for_action())
+
+
+def _analyze_image(image: bytes, text: Optional[str]) -> AnalysisResult:
+    if _skip_llm():
+        # Without Claude there is nothing to read the image with. Say so rather
+        # than scoring an empty string and calling it LOW.
+        raise AnalysisError("이미지 분석에는 모델 호출이 필요합니다 (ANALYZER_SKIP_LLM=1)")
+
+    # Any text that came alongside the image is masked before it goes out. The
+    # image itself cannot be.
+    masked = _masked_for_llm(text, extract(text)) if text else None
+
+    read, llm_reasons = ask(masked=masked, image=image)
+
+    # Compare what Claude read off the image against the fraud lists, exactly
+    # as the regex path does with what it found in the text.
+    found = Extracted.from_lists(
+        phones=read["phones"], accounts=read["accounts"], urls=read["urls"]
+    )
+    checked = verify(found, text, institution_hints=read["institutions"])
+
+    reasons = _merge(checked.reasons, llm_reasons)
+    return build_result(reasons, institution=checked.institution_for_action())
+
+
+def analyze(text: Optional[str] = None, image: Optional[bytes] = None) -> AnalysisResult:
+    """Judge one message. `text`, `image`, or both; at least one is required."""
+    check_input(text, image)
+    if image is not None:
+        return _analyze_image(image, text)
+    return _analyze_text(text or "")
