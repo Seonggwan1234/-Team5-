@@ -1,4 +1,0 @@
-# ASCII only. Korean comments break pip on cp949 Windows.
-anthropic>=0.40.0
-python-dotenv>=1.0.0
-pytest>=8.0.0

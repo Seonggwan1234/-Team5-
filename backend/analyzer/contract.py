@@ -1,8 +1,9 @@
 """Response contract between Backend A (analyze) and Backend B (server).
 
 Follows "SAFE FAMILY 백엔드 역할 분담.md" (the agreed base document) and the
-proposals in "분석 파이프라인 작업목록 v2". Three items marked PROPOSED below
-still need B and the frontend to confirm; see SCHEMA.md section "결정 필요".
+proposals in "분석 파이프라인 작업목록 v2". Must stay in step with
+`backend/app/schemas.py`: B validates our dict with pydantic, so an unknown
+reason type becomes a 500. Open questions are in SCHEMA.md "결정 필요".
 
 validate_result() enforces every rule written here, so a contract break fails
 loudly in tests instead of silently reaching the family alert.
@@ -24,7 +25,6 @@ ReasonType = Literal[
     "MALICIOUS_URL",
     "MONEY_REQUEST",
     "PERSONAL_INFO_REQUEST",
-    "APP_INSTALL_REQUEST",  # PROPOSED: not in the base document's 8 types
     "MANIPULATED_IMAGE",
 ]
 
@@ -37,8 +37,7 @@ REASON_PRIORITY: Dict[str, int] = {
     "MALICIOUS_URL": 4,
     "MONEY_REQUEST": 5,
     "PERSONAL_INFO_REQUEST": 6,
-    "APP_INSTALL_REQUEST": 7,
-    "MANIPULATED_IMAGE": 8,
+    "MANIPULATED_IMAGE": 7,
 }
 
 # Code-verified matches score 4 and decide HIGH on their own. LLM judgements
@@ -51,7 +50,6 @@ REASON_SCORE: Dict[str, int] = {
     "INSTITUTION_IMPERSONATION": 2,
     "MONEY_REQUEST": 2,
     "PERSONAL_INFO_REQUEST": 2,
-    "APP_INSTALL_REQUEST": 2,
     "MANIPULATED_IMAGE": 0,  # shown as a reason, never raises risk_level
 }
 
@@ -66,8 +64,8 @@ ACTION_TEXT: Dict[str, str] = {
     "FRAUD_PHONE": "이 번호로 전화하거나 답장하지 마세요",
     "MALICIOUS_URL": "링크를 누르지 마세요",
     "MONEY_REQUEST": "송금을 멈추세요",
-    "PERSONAL_INFO_REQUEST": "신분증 사진, 비밀번호, 인증번호를 보내지 마세요",
-    "APP_INSTALL_REQUEST": "문자로 받은 앱을 설치하지 마세요",
+    # Covers app-install requests too, until APP_INSTALL_REQUEST is agreed.
+    "PERSONAL_INFO_REQUEST": "신분증 사진·비밀번호·인증번호를 보내거나, 문자로 받은 앱을 설치하지 마세요",
     "MANIPULATED_IMAGE": "",  # no advice, by design
 }
 

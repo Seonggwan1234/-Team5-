@@ -93,18 +93,34 @@ ANALYZER_FAKE_LEVEL=HIGH   # HIGH | CAUTION | LOW
 ANALYZER_FAKE_DELAY=3      # 초
 ```
 
-## 6. 결정 필요 (B·프론트 확인 후 확정)
+## 6. B의 코드와 맞춘 부분
+
+`backend/app/schemas.py`가 pydantic으로 이 응답을 검증한다. **키나 타입이 하나라도 다르면 500이 된다.** 맞춘 결과:
+
+| 항목 | 결과 |
+|---|---|
+| `risk_level` 대문자 | 일치 |
+| `reasons[{type, evidence}]` | 일치 |
+| `actions: list[str]` | 일치 |
+| `detected_at` ISO+09:00 | 일치 (B는 안 주면 직접 채움, A가 채운 값을 KST로 정규화) |
+| `APP_INSTALL_REQUEST` | **제거함.** B의 `RiskType`에 없어서 보내면 500. `PERSONAL_INFO_REQUEST`로 분류하고 문구에 "앱 설치"를 넣었다 |
+| 모듈 위치 | `backend/analyzer/`. Dockerfile 빌드 컨텍스트가 `backend/`라 루트에 두면 이미지에 안 들어간다 |
+| `ANALYZER_PATH` | `analysis:analyze` → `analyzer:analyze`로 고쳤다 |
+
+## 7. 결정 필요 (B·프론트 확인 후 확정)
 
 | # | 항목 | 지금 코드 | 확인할 것 |
 |---|---|---|---|
-| 1 | `APP_INSTALL_REQUEST` 추가 | 추가함 (2점) | 기준 문서엔 없는 9번째 타입. 프론트가 이 타입 라벨을 처리하는지. 안 되면 `PERSONAL_INFO_REQUEST`로 합침 |
-| 2 | `detected_at` 주인 | A가 채움 | B가 HTTP 계층에서 덮어쓸 거면 A는 빼도 됨 |
+| 1 | **Python 버전** | A는 3.9+, B는 3.11+ | B가 `StrEnum`·`str \| None`을 써서 로컬(3.9/3.10)에서 B 테스트가 안 돌아간다. `class RiskType(str, Enum)`으로 바꾸면 3.9에서도 되고 동작은 같다. 아니면 다들 3.12를 깐다. **14:30 연결 전에 정해야 함** |
+| 2 | `APP_INSTALL_REQUEST` 타입 | 없음 | 데모 핵심이 "원격제어 앱 설치"다. `RiskType`에 추가할지, 지금처럼 `PERSONAL_INFO_REQUEST` 문구에 섞을지 |
 | 3 | 택배 사칭 타입 | `INSTITUTION_IMPERSONATION` | 별도 `DELIVERY_IMPERSONATION`이 필요한지. 화면 문구가 "기관"이면 어색할 수 있음 |
 | 4 | `LOW` + `MANIPULATED_IMAGE` | 허용 | 기준 문서는 "`LOW`면 `reasons` 빈 배열"인데 `MANIPULATED_IMAGE`는 0점이라 모순. 이 경우만 예외로 둠 |
 | 5 | 가족 알림 문구 | B가 만듦 | 응답에 `family_summary`가 없다. B가 `reasons[0].type` → 한국어 문구 매핑을 가져야 함 |
 | 6 | `official_contact` 구조 | 없음 | 기관 대표번호를 `actions` 문장 안에 넣었다. 화면에 "전화 걸기" 버튼이 필요하면 별도 필드로 빼야 함 |
+| 7 | 데이터 파일 주인 | B가 `backend/data/mock_fraud.json` 선점 | v2 문서는 A가 만들기로 돼 있다. A가 이 파일에 `official_phones`를 10곳 이상으로 늘리고 `blocked_urls`를 채우는 쪽으로 가는 게 맞는지 |
+| 8 | 입력 한도 | B가 `MAX_TEXT_LENGTH=10000`, `MAX_IMAGE_BYTES=10MB` | A도 같은 한도로 자르면 되는지 |
 
-## 7. 지킬 것
+## 8. 지킬 것
 
 - 원문·OCR 결과를 로그에 쓰지 않는다. 이미지는 처리 후 저장하지 않는다.
 - 외부 LLM에는 마스킹된 텍스트만 보낸다.
