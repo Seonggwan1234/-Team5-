@@ -1,0 +1,15 @@
+[
+  {
+    "name": "가족 사칭 (글만)",
+    "text": "엄마, 나 폰 고장나서 친구 폰으로 연락해. 급하게 50만원만 보내줘. 가상은행 000-0000-0001-01",
+    "result": {
+      "risk_level": "HIGH",
+      "reasons": [
+        { "type": "FAMILY_IMPERSONATION", "evidence": "새 번호 + '폰 고장'" },
+        { "type": "MONEY_REQUEST", "evidence": "'급하게 50만원만 보내줘'" },
+        { "type": "FRAUD_ACCOUNT", "evidence": "메시지 속 계좌가 사기 이력과 일치" }
+      ],
+      "actions": ["송금을 멈추세요", "자녀에게 직접 전화로 확인하세요"]
+    }
+  }
+]

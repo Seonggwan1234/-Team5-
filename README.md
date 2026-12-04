@@ -12,3 +12,7 @@
 | `frontend` | 프론트엔드 작업 (`dev`에서 나옴) |
 
 작업이 끝나면 `backend`·`frontend` → `dev`로 합치고, 제출할 때 `dev` → `main`으로 합칩니다.
+
+## 실행 방법
+
+- 백엔드: [backend/README.md](backend/README.md)
