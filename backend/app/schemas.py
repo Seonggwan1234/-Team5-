@@ -30,17 +30,79 @@ class RiskType(StrEnum):
     MANIPULATED_IMAGE = "MANIPULATED_IMAGE"
 
 
+# 근거를 합칠 때 쓰는 순서. A의 analyzer/contract.py REASON_PRIORITY와 같아야 하고,
+# tests/test_api.py가 두 목록이 어긋나면 실패한다.
+REASON_PRIORITY = [
+    RiskType.FAMILY_IMPERSONATION,
+    RiskType.INSTITUTION_IMPERSONATION,
+    RiskType.FRAUD_ACCOUNT,
+    RiskType.FRAUD_PHONE,
+    RiskType.MALICIOUS_URL,
+    RiskType.MONEY_REQUEST,
+    RiskType.PERSONAL_INFO_REQUEST,
+    RiskType.SUSPICIOUS_LINK,
+    RiskType.MANIPULATED_IMAGE,
+]
+
+MAX_REASONS = 3
+MAX_ACTIONS = 3
+
+# 화면에 띄우는 제목과 설명. 위험 유형만 보고 고르는 고정 문구라 원문이 섞이지 않는다.
+REASON_LABEL = {
+    RiskType.FAMILY_IMPERSONATION: "가족 사칭 의심",
+    RiskType.INSTITUTION_IMPERSONATION: "기관 사칭 의심",
+    RiskType.MONEY_REQUEST: "송금 요구",
+    RiskType.PERSONAL_INFO_REQUEST: "개인정보·앱 설치 요구",
+    RiskType.SUSPICIOUS_LINK: "줄여 놓은 주소",
+    RiskType.MALICIOUS_URL: "위험한 주소",
+    RiskType.FRAUD_ACCOUNT: "사기 이력이 있는 계좌",
+    RiskType.FRAUD_PHONE: "사기 이력이 있는 번호",
+    RiskType.MANIPULATED_IMAGE: "손댄 흔적이 있는 사진",
+}
+REASON_WHY = {
+    RiskType.FAMILY_IMPERSONATION: "처음 보는 번호로 가족인 척 연락하는 대표적인 수법이에요.",
+    RiskType.INSTITUTION_IMPERSONATION: "공공기관이나 택배사 이름을 빌려 쓴 것으로 보여요.",
+    RiskType.MONEY_REQUEST: "돈을 보내 달라는 요구가 들어 있어요.",
+    RiskType.PERSONAL_INFO_REQUEST: "가족이나 기관은 이런 정보를 문자로 묻지 않아요.",
+    RiskType.SUSPICIOUS_LINK: "주소를 줄여 놓아서 어디로 가는지 알 수 없어요.",
+    RiskType.MALICIOUS_URL: "눌러서는 안 되는 주소로 올라와 있어요.",
+    RiskType.FRAUD_ACCOUNT: "사기 이력이 있는 계좌와 번호가 같아요.",
+    RiskType.FRAUD_PHONE: "사기 이력이 있는 번호와 같아요.",
+    RiskType.MANIPULATED_IMAGE: "사진에 만들거나 고친 흔적이 보여요.",
+}
+
+# 화면의 위험도 막대에만 쓰는 값이다. A의 점수(analyzer/contract.py REASON_SCORE)와
+# 다르고, 판정에도 쓰지 않는다. 같은 단계 안에서는 근거가 많을수록 높게 보인다.
+DISPLAY_SCORE_BASE = {RiskLevel.LOW: 5, RiskLevel.CAUTION: 40, RiskLevel.HIGH: 75}
+DISPLAY_SCORE_PER_REASON = 8
+DISPLAY_SCORE_MAX = 99
+
+
 class Reason(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     type: RiskType
     evidence: str
 
+    @computed_field
+    @property
+    def label(self) -> str:
+        """화면에 쓰는 제목. type은 기계용 이름이라 그대로 보여 주면 안 된다."""
+        return REASON_LABEL[self.type]
+
+    @computed_field
+    @property
+    def why(self) -> str:
+        return REASON_WHY[self.type]
+
 
 class AnalysisResult(BaseModel):
     """analyze()의 반환값이자 POST /api/analyze의 응답.
 
     reasons는 중요한 것부터 넣는다. 가족 알림에는 첫 번째 유형이 쓰인다.
+
+    risk_level·reasons·actions·detected_at은 A와 약속한 형식 그대로다. 나머지는
+    프론트가 쓰는 표시용 필드로, 이 네 개에서 계산해 덧붙이기만 한다.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -56,6 +118,34 @@ class AnalysisResult(BaseModel):
         if value.tzinfo is None:
             value = value.replace(tzinfo=KST)
         return value.astimezone(KST).replace(microsecond=0)
+
+    @computed_field
+    @property
+    def level(self) -> str:
+        """프론트가 쓰는 소문자 단계. risk_level과 같은 값이다."""
+        return self.risk_level.value.lower()
+
+    @computed_field
+    @property
+    def score(self) -> int:
+        reasons = len(self.reasons)
+        extra = DISPLAY_SCORE_PER_REASON * max(reasons - 1, 0)
+        return min(DISPLAY_SCORE_BASE[self.risk_level] + extra, DISPLAY_SCORE_MAX)
+
+    @computed_field(alias="notifyFamily")
+    @property
+    def notify_family(self) -> bool:
+        """HIGH일 때만 가족에게 알림이 나간다. 보내는 일은 서버가 한다."""
+        return self.risk_level is RiskLevel.HIGH
+
+    @computed_field(alias="alertType")
+    @property
+    def alert_type(self) -> str | None:
+        """가족에게 간 알림과 같은 문장. 알림이 없으면 None."""
+        if self.risk_level is not RiskLevel.HIGH:
+            return None
+        first = self.reasons[0].type if self.reasons else None
+        return ALERT_TEXT.get(first, ALERT_TEXT_UNKNOWN)
 
 
 # 가족 알림 문구. A의 analyzer/SCHEMA.md 7절에서 그대로 가져왔다.

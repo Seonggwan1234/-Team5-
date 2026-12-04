@@ -20,6 +20,8 @@ ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_TEXT_LENGTH = 10_000
+# 사진마다 A를 한 번씩 부르므로, 장수를 막지 않으면 8초 예산을 넘긴다.
+MAX_IMAGES = 3
 
 if ANALYZER_MODE not in ("fake", "real"):
     raise ValueError("ANALYZER_MODE는 fake 또는 real이어야 합니다")
