@@ -8,8 +8,9 @@ Text path:
 Image path:
     Claude (image + masked text) -> verify on what Claude read -> score
     There is no separate OCR service; Claude reads the image and judges it in
-    one call. The image goes out unmasked - that cannot be avoided, and the
-    demo script has to say so.
+    one call. A generated-image check runs beside that call and only ever adds
+    a note. The image goes out unmasked - that cannot be avoided, and the demo
+    script has to say so.
 
 Failure is loud. A message that could not be analysed is not a safe message,
 so every path out of here either returns a scored result or raises.
@@ -17,9 +18,11 @@ so every path out of here either returns a scored result or raises.
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 
 from .contract import AnalysisError, AnalysisResult, build_result, check_input
+from . import genai_check
 from .extract import Extracted, extract
 from .llm import ask
 from .mask import leaks, mask_text
@@ -73,7 +76,29 @@ def _analyze_image(image: bytes, text: Optional[str]) -> AnalysisResult:
     # image itself cannot be.
     masked = _masked_for_llm(text, extract(text)) if text else None
 
-    read, llm_reasons = ask(masked=masked, image=image)
+    # The generated-image check runs beside the Claude call, not after it.
+    # It has its own 3s timeout and never raises, so the worst case is that it
+    # contributes nothing while Claude takes however long Claude takes.
+    pool = None
+    pending = None
+    if genai_check.is_configured():
+        pool = ThreadPoolExecutor(max_workers=1)
+        pending = pool.submit(genai_check.check, image)
+
+    try:
+        read, llm_reasons = ask(masked=masked, image=image)
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=False)
+
+    if pending is not None:
+        try:
+            # Claude is the slower of the two, so this is normally already done.
+            manipulated = genai_check.reason_for(pending.result(timeout=0.5))
+        except Exception:
+            manipulated = None
+        if manipulated:
+            llm_reasons = llm_reasons + [manipulated]
 
     # Compare what Claude read off the image against the fraud lists, exactly
     # as the regex path does with what it found in the text.

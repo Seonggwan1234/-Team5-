@@ -169,3 +169,58 @@ def test_empty_input_raises_value_error():
 def test_oversized_text_raises_value_error():
     with pytest.raises(ValueError):
         analyze(text="가" * (MAX_TEXT_LENGTH + 1))
+
+
+# --- generated-image check (runs beside the Claude call) -------------------
+
+def test_manipulated_note_is_added_when_something_else_fired(monkeypatch):
+    stub_ask(monkeypatch, extracted={"accounts": ["000-0000-0001-01"]})
+    monkeypatch.setattr("analyzer.genai_check.is_configured", lambda: True)
+    monkeypatch.setattr("analyzer.genai_check.check", lambda image: 0.98)
+    result = analyze(image=PNG)
+    validate_result(result)
+    types = [r["type"] for r in result["reasons"]]
+    assert types == ["FRAUD_ACCOUNT", "MANIPULATED_IMAGE"]
+    assert result["risk_level"] == "HIGH"
+
+
+def test_manipulated_note_alone_does_not_raise_a_low(monkeypatch):
+    stub_ask(monkeypatch)
+    monkeypatch.setattr("analyzer.genai_check.is_configured", lambda: True)
+    monkeypatch.setattr("analyzer.genai_check.check", lambda image: 0.99)
+    result = analyze(image=PNG)
+    validate_result(result)
+    assert result["risk_level"] == "LOW"
+    assert result["reasons"] == []
+
+
+def test_generated_check_failure_does_not_break_the_analysis(monkeypatch):
+    stub_ask(monkeypatch, extracted={"accounts": ["000-0000-0001-01"]})
+    monkeypatch.setattr("analyzer.genai_check.is_configured", lambda: True)
+
+    def boom(image):
+        raise RuntimeError("sightengine down")
+
+    monkeypatch.setattr("analyzer.genai_check.check", boom)
+    result = analyze(image=PNG)
+    validate_result(result)
+    assert result["risk_level"] == "HIGH"
+    assert [r["type"] for r in result["reasons"]] == ["FRAUD_ACCOUNT"]
+
+
+def test_generated_check_is_skipped_when_not_configured(monkeypatch):
+    called = []
+    stub_ask(monkeypatch)
+    monkeypatch.setattr("analyzer.genai_check.is_configured", lambda: False)
+    monkeypatch.setattr("analyzer.genai_check.check", lambda image: called.append(1))
+    analyze(image=PNG)
+    assert called == []
+
+
+def test_text_path_never_calls_the_generated_check(monkeypatch):
+    called = []
+    stub_ask(monkeypatch)
+    monkeypatch.setattr("analyzer.genai_check.is_configured", lambda: True)
+    monkeypatch.setattr("analyzer.genai_check.check", lambda image: called.append(1))
+    analyze(text="오늘 저녁 7시에 동창회 모임 장소는 시청역입니다")
+    assert called == []

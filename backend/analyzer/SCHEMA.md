@@ -91,7 +91,7 @@ Claude 1회     대조          점수·정렬·문구·시각
 | `mask.py` | `extract`가 찾은 span을 그대로 써서 치환. 외부로는 이것만 나감 | 완료 |
 | `llm.py` | Claude 호출. 글자 읽기(`extracted`) + 네 가지 판단(`signals`) | 완료 |
 | `engine.py` | 위 전부를 묶은 실제 `analyze()` | 완료 |
-| 생성 탐지 | Sightengine `genai`. 0점, 참고 표시만 | 미작업 (버릴 1순위) |
+| `genai_check.py` | Sightengine `genai`. 0점, 참고 표시만 | 완료 (버릴 1순위) |
 | 예비 OCR | Upstage. Claude가 숫자를 흐리게 읽을 때만 | 미작업 (예비) |
 
 ### 정규식에서 주의한 것
@@ -183,6 +183,35 @@ warmup()   # 서버 startup에서 1회
 발표에서 쓸 정확한 표현:
 
 > 글은 이름·전화번호·계좌번호를 가린 뒤 전송, 이미지는 원본 전송
+
+### AI 생성 탐지 (Sightengine)
+
+**이미지 경로에서만, Claude 호출과 나란히 돈다.** 끝나고 부르면 그만큼 느려진다.
+
+```
+                 ┌→ Claude (글자 읽기 + 판단)  3~5초 ┐
+이미지 ──────────┤                                  ├→ 대조 → 점수
+                 └→ Sightengine (생성 여부) 1~2초   ┘
+```
+
+실측: 켰을 때 5.00초, 껐을 때 5.69초. **지연이 늘지 않는다.**
+
+- `POST https://api.sightengine.com/1.0/check.json`에 `models=genai`
+- 응답 `type.ai_generated` 0~1. `SIGHTENGINE_THRESHOLD`(기본 0.5) 이상이면 표시
+- 타임아웃 3초. 넘으면 결과 없이 진행한다
+- **어떤 실패도 예외를 던지지 않는다.** 키 없음, 타임아웃, 한도 초과, 모르는 응답 형태 전부 `None`을 돌려주고 분석은 그대로 이어진다. 작업목록에서 "버릴 1순위"라 **사라져도 아무것도 안 깨져야** 한다
+- 무료 한도: 하루 500 operations, 월 2,000. 이미지 1장에 5 operations → **하루 100장**
+
+`MANIPULATED_IMAGE`는 **0점이다.** `risk_level`을 바꾸지 않는다. 생성 이미지 탐지기는 어르신에게 "이 사진은 가짜입니다"라고 말할 만큼 믿을 게 못 된다.
+
+그래서 이 표시는 **다른 근거가 이미 위험을 올렸을 때만** 화면에 나온다. 혼자뿐이면 `LOW`가 되고, `LOW`는 `reasons`를 비우므로 표시가 사라진다.
+
+```
+FRAUD_ACCOUNT + MANIPULATED_IMAGE  → HIGH, 둘 다 표시
+MANIPULATED_IMAGE 혼자             → LOW, 표시 없음
+```
+
+끄려면 `.env`에 `SIGHTENGINE_ENABLED=0`. 키를 비워도 같다.
 
 ### 공식 기관 번호
 
