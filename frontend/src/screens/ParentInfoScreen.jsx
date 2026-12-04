@@ -1,22 +1,43 @@
+import { Link } from "react-router-dom";
 import { useApp } from "../AppContext.jsx";
+import { getGuardianMembers } from "../guardianFamily.js";
 
 export default function ParentInfoScreen() {
   const { settings } = useApp();
+  const members = getGuardianMembers(settings);
+
   return (
     <div className="scroll">
-      <h1>👵 {settings.parentName}님</h1>
-      <div className="card">
-        <b>가족 알림</b>
-        <p>
-          {settings.consent
-            ? "🟢 켜져 있어요 (부모님이 직접 정한 설정)"
-            : "🔴 꺼져 있어요 (부모님이 껐어요)"}
-        </p>
-        <p className="mu">알림 설정은 부모님만 바꿀 수 있어요.</p>
-      </div>
-      <a className="btn big" href={"tel:" + settings.parentPhone}>
-        📞 {settings.parentName}님께 전화
-      </a>
+      <h1>부모님</h1>
+      {members.map((member) => (
+        <div key={member.id} className="card guardian-family-card">
+          <Link
+            className="guardian-family-trigger"
+            to={`/?family=${member.id}`}
+          >
+            <span className="guardian-family-name">
+              <strong>{member.name}</strong>
+              {member.demoAlerts && <span className="pill">예시</span>}
+            </span>
+            <span className="guardian-family-meta">
+              <span>경고 보기</span>
+              <span className="guardian-family-chevron" aria-hidden="true" />
+            </span>
+          </Link>
+          {!member.demoAlerts && (
+            <div className="guardian-family-warnings">
+              <p className="mu">
+                가족 알림 {settings.consent ? "켜짐" : "꺼짐"}
+              </p>
+              {member.phone && (
+                <a className="btn ghost sm" href={"tel:" + member.phone}>
+                  📞 전화하기
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
