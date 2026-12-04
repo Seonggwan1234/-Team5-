@@ -77,6 +77,14 @@ INSTITUTION_ACTION_NO_PHONE = (
     "문자의 전화번호 말고, {기관명} 공식 홈페이지에서 대표번호를 찾아 확인하세요"
 )
 
+# Used when the message impersonates an institution we have no entry for: a
+# local office, or a name the sender made up. Scammers are not limited to the
+# institutions on our list - real cases name "환경관리과" or "서민금융지원" -
+# so the advice has to stand without a name or a number.
+INSTITUTION_ACTION_UNKNOWN = (
+    "문자에 적힌 번호로 전화하지 말고, 그 기관 공식 홈페이지에서 대표번호를 찾아 확인하세요"
+)
+
 MAX_REASONS = 3
 MAX_ACTIONS = 3
 
@@ -209,6 +217,29 @@ def validate_result(result: Dict[str, Any]) -> None:
         _fail("detected_at must carry a +09:00 offset")
 
 
+def _institution_advice(
+    reason_type: str, institution: Optional[Dict[str, str]]
+) -> str:
+    """Advice for a reason whose phrase names an institution.
+
+    Three cases, least to best known:
+      - no entry at all: the sender named something our list does not carry,
+        or invented a name. Say what to do without naming anything.
+      - an entry with no confirmed number: name the institution and send the
+        user to its homepage.
+      - a confirmed entry: name the number to call.
+    """
+    if reason_type != "INSTITUTION_IMPERSONATION":
+        raise ValueError(f"{reason_type} advice has a placeholder but no filler")
+    if not institution:
+        return INSTITUTION_ACTION_UNKNOWN
+    if institution.get("phone"):
+        return ACTION_TEXT[reason_type].format(
+            기관명=institution["name"], 번호=institution["phone"]
+        )
+    return INSTITUTION_ACTION_NO_PHONE.format(기관명=institution["name"])
+
+
 def build_result(
     reasons: List[Dict[str, Any]],
     actions: Optional[List[str]] = None,
@@ -217,11 +248,12 @@ def build_result(
 ) -> AnalysisResult:
     """Assemble a valid result: sort reasons, score, pick actions, stamp time.
 
-    `institution` comes from the official contact list and is required when the
-    reasons include INSTITUTION_IMPERSONATION. With {"name", "phone"} the
-    advice names the number to call; with {"name"} alone - an entry not yet
-    confirmed on the institution's homepage - it tells the user to look the
-    number up instead of printing one we are not sure about.
+    `institution` comes from the official contact list. With {"name", "phone"}
+    the advice for INSTITUTION_IMPERSONATION names the number to call; with
+    {"name"} alone - an entry not yet confirmed on the institution's homepage -
+    it tells the user to look the number up instead of printing one we are not
+    sure about; with nothing at all - a name our list does not carry, or one
+    the sender invented - it says to look it up without naming the institution.
     """
     ordered = sort_reasons(reasons)
     level = level_for(score(ordered))
@@ -234,18 +266,7 @@ def build_result(
             if not text:
                 continue
             if "{" in text:
-                if not institution:
-                    raise ValueError(
-                        f"{reason['type']} advice needs institution {{name, phone}}"
-                    )
-                if institution.get("phone"):
-                    text = text.format(
-                        기관명=institution["name"], 번호=institution["phone"]
-                    )
-                else:
-                    text = INSTITUTION_ACTION_NO_PHONE.format(
-                        기관명=institution["name"]
-                    )
+                text = _institution_advice(reason["type"], institution)
             actions.append(text)
         if not actions:
             actions = [LOW_ACTION]

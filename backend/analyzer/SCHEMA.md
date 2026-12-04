@@ -86,6 +86,13 @@ extract.py → mask.py → llm.py(7초) → 합치기 → verify.py → contract
 사진을 붙이면 LOW가 나왔다. `test_engine.py`의
 `test_fraud_account_in_the_text_still_counts_when_an_image_is_attached`가 막는다.
 
+**목록에 없는 기관을 사칭한 경우에도 판단을 버리지 않는다.** 사기범은 우리 목록의
+12개 기관에만 머물지 않는다. 실제 사례는 `환경관리과`, `서민금융지원`처럼 지자체
+부서나 없는 이름을 쓴다. 기관 정보가 없으면 이름과 번호를 빼고 "그 기관 공식
+홈페이지에서 대표번호를 찾아 확인하세요"로 안내한다
+(`contract.INSTITUTION_ACTION_UNKNOWN`). 전에는 여기서 `ValueError`가 나서 해당
+유형 전체가 503으로 돌아갔다.
+
 **대조(verify)가 마스킹(mask)보다 먼저여야 한다.** 순서를 바꾸면 계좌·번호가 이미 `[계좌]`로 바뀌어 사기 이력과 대조할 수 없다.
 
 이미지 경로에서는 Claude가 글자를 읽고 의미를 판단하는 일을 **한 번의 호출로** 처리한다. 별도 OCR 서비스가 없다. Claude가 읽어 온 번호·계좌·주소를 코드가 받아서 목록과 대조한다.
