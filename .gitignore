@@ -1,0 +1,26 @@
+# 비밀 값
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# 로컬 DB
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+
+# Node
+node_modules/
+dist/
+.next/
+
+# 기타
+.DS_Store
+.vscode/
+.idea/
