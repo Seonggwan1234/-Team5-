@@ -56,8 +56,8 @@ async def get_result(text: str | None, images: list[bytes]) -> tuple[AnalysisRes
         result = await analyzer.run_all(text, images)
         return result, "fake" if config.ANALYZER_MODE == "fake" else "live"
     except Exception as exc:
-        # 예외 메시지에 원문이 섞일 수 있어 종류만 남긴다.
-        log.error("분석 실패: %s", type(exc).__name__)
+        # A의 AnalysisError는 이유를 남기고(키는 가림), 다른 오류는 원문이 섞일 수 있어 종류만 남긴다.
+        log.error("분석 실패: %s%s", type(exc).__name__, analyzer.safe_reason(exc))
     # 저장해 둔 데모는 사진 한 장까지다. 여러 장을 첫 장만 보고 맞다고 하면
     # 나머지 사진과 상관없는 결과를 보여 주게 된다.
     cached = (

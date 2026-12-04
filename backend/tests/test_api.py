@@ -496,3 +496,49 @@ def test_old_database_file_gets_monitoring_column(tmp_path, monkeypatch):
         monitoring(c, False)
     with TestClient(app) as c:
         assert c.get("/api/users/1").json()["monitoring_enabled"] is False
+
+
+# --- 배포 설정 값 정리, 실패 이유 기록 ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["key123", "key123\n", "  key123  ", "key123\r\n", '"key123"', "'key123'", ' "key123"\n'],
+    ids=["clean", "newline", "spaces", "crlf", "double-quotes", "single-quotes", "mixed"],
+)
+def test_pasted_key_is_cleaned(monkeypatch, raw):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", raw)
+    config.clean_env()
+    import os
+
+    assert os.environ["ANTHROPIC_API_KEY"] == "key123"
+
+
+def test_missing_setting_stays_missing(monkeypatch):
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config.clean_env()
+    import os
+
+    assert "LLM_API_KEY" not in os.environ
+
+
+def test_failure_reason_is_logged_without_key_or_message(client, real, caplog):
+    class AnalysisError(Exception):
+        pass
+
+    def fail(text, image):
+        raise AnalysisError("모델 호출이 실패했습니다: Error code: 401 - bad key tgpt_sk_abc123secret")
+
+    real(fail)
+    assert send(client, SECRET).status_code == 503
+    assert "Error code: 401" in caplog.text
+    assert "tgpt_sk_(숨김)" in caplog.text
+    assert "abc123secret" not in caplog.text
+    assert SECRET not in caplog.text
+
+
+def test_other_errors_log_only_their_kind(client, real, caplog):
+    real(boom)
+    send(client, SECRET)
+    assert "분석 실패: RuntimeError" in caplog.text
+    assert "api down" not in caplog.text
