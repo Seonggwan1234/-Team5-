@@ -103,6 +103,34 @@ class Extracted:
         found.shortened_urls = [u for u in found.urls if is_shortened(u)]
         return found
 
+    def merged_with(self, other: "Extracted") -> "Extracted":
+        """Union of two findings - what the text said and what an image showed.
+
+        A message can carry an account in its text and another in a screenshot;
+        both have to reach the fraud lists. Order is preserved and duplicates
+        are dropped.
+
+        Spans are left out. They index into one particular string, and by the
+        time two findings are merged the masking that uses them has already
+        run.
+        """
+
+        def union(left: List[str], right: List[str]) -> List[str]:
+            seen, out = set(), []
+            for value in (*left, *right):
+                if value not in seen:
+                    seen.add(value)
+                    out.append(value)
+            return out
+
+        return Extracted(
+            phones=union(self.phones, other.phones),
+            accounts=union(self.accounts, other.accounts),
+            urls=union(self.urls, other.urls),
+            rrns=union(self.rrns, other.rrns),
+            shortened_urls=union(self.shortened_urls, other.shortened_urls),
+        )
+
     def as_dict(self) -> Dict[str, List[str]]:
         return {
             "phones": self.phones,

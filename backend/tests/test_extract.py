@@ -1,6 +1,6 @@
 import pytest
 
-from analyzer.extract import digits_only, extract, host_of, is_shortened
+from analyzer.extract import Extracted, digits_only, extract, host_of, is_shortened
 
 
 @pytest.mark.parametrize(
@@ -107,3 +107,29 @@ def test_empty_input_is_empty_result():
     found = extract(None)
     assert not found.has_any()
     assert found.spans == []
+
+
+# --- merging two findings ---------------------------------------------------
+
+def test_merged_with_unions_both_sides():
+    from_text = extract("가상은행 000-0000-0001-01 그리고 010-0000-1111")
+    from_image = Extracted.from_lists(urls=["https://bit.ly/3xQw9Zk"])
+    merged = from_image.merged_with(from_text)
+    assert merged.accounts == from_text.accounts
+    assert merged.phones == from_text.phones
+    assert merged.urls == ["https://bit.ly/3xQw9Zk"]
+    assert merged.shortened_urls == ["https://bit.ly/3xQw9Zk"]
+
+
+def test_merged_with_drops_duplicates_and_keeps_order():
+    a = Extracted.from_lists(accounts=["111-11", "222-22"])
+    b = Extracted.from_lists(accounts=["222-22", "333-33"])
+    assert a.merged_with(b).accounts == ["111-11", "222-22", "333-33"]
+
+
+def test_merged_with_leaves_the_sources_alone():
+    a = Extracted.from_lists(phones=["010-0000-1111"])
+    b = Extracted.from_lists(phones=["010-0000-2222"])
+    a.merged_with(b)
+    assert a.phones == ["010-0000-1111"]
+    assert b.phones == ["010-0000-2222"]
