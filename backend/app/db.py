@@ -7,11 +7,15 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config
-from .schemas import Alert, AnalysisResult, Consent, Guardian, RiskLevel
+from .schemas import Alert, AnalysisResult, Consent, Guardian, RiskLevel, User
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    -- 문자·메신저 자동 확인(모니터링) 동의. 처음에는 꺼져 있다.
+    monitoring_enabled INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS guardians (
     id INTEGER PRIMARY KEY,
@@ -61,8 +65,13 @@ def init_db() -> None:
     seed = json.loads((config.DATA_DIR / "seed_family.json").read_text(encoding="utf-8"))
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _add_monitoring_column(conn, seed["users"])
         # 이미 있으면 건드리지 않는다. 서버를 다시 켜도 동의 철회가 유지되어야 한다.
-        conn.executemany("INSERT OR IGNORE INTO users VALUES (:id, :name, :phone)", seed["users"])
+        conn.executemany(
+            "INSERT OR IGNORE INTO users (id, name, phone, monitoring_enabled)"
+            " VALUES (:id, :name, :phone, :monitoring_enabled)",
+            seed["users"],
+        )
         conn.executemany(
             "INSERT OR IGNORE INTO guardians (id, user_id, name, phone, alerts_enabled)"
             " VALUES (:id, :user_id, :name, :phone, :alerts_enabled)",
@@ -70,9 +79,37 @@ def init_db() -> None:
         )
 
 
+def _add_monitoring_column(conn: sqlite3.Connection, seed_users: list[dict]) -> None:
+    """모니터링 동의가 생기기 전에 만든 DB 파일에 칸을 추가한다."""
+    columns = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
+    if "monitoring_enabled" in columns:
+        return
+    conn.execute("ALTER TABLE users ADD COLUMN monitoring_enabled INTEGER NOT NULL DEFAULT 0")
+    conn.executemany(
+        "UPDATE users SET monitoring_enabled = :monitoring_enabled WHERE id = :id", seed_users
+    )
+
+
 def user_exists(user_id: int) -> bool:
+    return get_user(user_id) is not None
+
+
+def get_user(user_id: int) -> User | None:
     with connect() as conn:
-        return conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is not None
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None:
+        return None
+    return User(
+        id=row["id"],
+        name=row["name"],
+        phone=row["phone"],
+        monitoring_enabled=bool(row["monitoring_enabled"]),
+    )
+
+
+def set_monitoring(user_id: int, enabled: bool) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE users SET monitoring_enabled = ? WHERE id = ?", (int(enabled), user_id))
 
 
 def _consent(row: sqlite3.Row) -> Consent:

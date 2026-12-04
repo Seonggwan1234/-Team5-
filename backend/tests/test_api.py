@@ -277,3 +277,80 @@ def test_image_only_and_newest_alert_first(client, real):
     send(client)
     client.post("/api/analyze", files={"image": ("a.jpg", JPEG + b"img", "image/jpeg")})
     assert [a["risk_type"] for a in alerts(client)] == ["FRAUD_ACCOUNT", "MONEY_REQUEST"]
+
+
+# --- 문자·메신저 자동 확인(모니터링) 동의 ---------------------------------
+
+
+def monitoring(client, enabled, user_id=1):
+    return client.put(f"/api/users/{user_id}/monitoring", json={"enabled": enabled})
+
+
+def send_auto(client, text=SCAM):
+    return client.post("/api/analyze", data={"text": text, "source": "auto"})
+
+
+def test_demo_parent_starts_with_monitoring_on(client):
+    r = client.get("/api/users/1")
+    assert r.status_code == 200
+    assert r.json() == {"id": 1, "name": "어머니", "phone": "010-0000-0001", "monitoring_enabled": True}
+
+
+def test_auto_message_is_analyzed_when_monitoring_is_on(client):
+    r = send_auto(client)
+    assert r.status_code == 200
+    assert r.json()["risk_level"] == "HIGH"
+    assert len(alerts(client)) == 1
+
+
+def test_auto_message_is_never_sent_out_when_monitoring_is_off(client, real):
+    called = []
+    real(lambda t, i: called.append(1) or result("HIGH", "MONEY_REQUEST"))
+    assert monitoring(client, False).json()["monitoring_enabled"] is False
+    r = send_auto(client)
+    assert r.status_code == 403
+    assert called == []
+    assert alerts(client) == []
+    conn = sqlite3.connect(config.DATABASE_PATH)
+    assert conn.execute("SELECT COUNT(*) FROM analyses").fetchone()[0] == 0
+    conn.close()
+
+
+def test_manual_share_works_even_when_monitoring_is_off(client):
+    monitoring(client, False)
+    assert send(client).status_code == 200
+    assert client.post("/api/analyze", data={"text": SCAM, "source": "manual"}).status_code == 200
+
+
+def test_monitoring_choice_survives_restart(client):
+    monitoring(client, False)
+    with TestClient(app) as restarted:
+        assert restarted.get("/api/users/1").json()["monitoring_enabled"] is False
+        assert send_auto(restarted).status_code == 403
+    monitoring(client, True)
+    assert send_auto(client).status_code == 200
+
+
+def test_monitoring_input_checks(client):
+    assert client.post("/api/analyze", data={"text": SCAM, "source": "spy"}).status_code == 422
+    assert client.get("/api/users/99").status_code == 404
+    assert monitoring(client, True, user_id=99).status_code == 404
+    assert client.put("/api/users/1/monitoring", json={}).status_code == 422
+
+
+def test_old_database_file_gets_monitoring_column(tmp_path, monkeypatch):
+    """모니터링 동의가 생기기 전에 만든 DB 파일도 그대로 켜진다."""
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL);"
+        "INSERT INTO users VALUES (1, '어머니', '010-0000-0001');"
+    )
+    conn.close()
+    monkeypatch.setattr(config, "DATABASE_PATH", str(path))
+    monkeypatch.setattr(config, "ANALYZER_MODE", "fake")
+    with TestClient(app) as c:
+        assert c.get("/api/users/1").json()["monitoring_enabled"] is True
+        monitoring(c, False)
+    with TestClient(app) as c:
+        assert c.get("/api/users/1").json()["monitoring_enabled"] is False

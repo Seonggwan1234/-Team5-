@@ -7,7 +7,16 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import analyzer, config, db, demo_cache
-from .schemas import Alert, AnalysisResult, Consent, Guardian, GuardianCreate
+from .schemas import (
+    Alert,
+    AnalysisResult,
+    Consent,
+    Guardian,
+    GuardianCreate,
+    Monitoring,
+    Source,
+    User,
+)
 
 log = logging.getLogger("uvicorn.error")
 
@@ -62,6 +71,7 @@ async def analyze(
     text: str | None = Form(None),
     image: UploadFile | None = File(None),
     user_id: int = Form(1),
+    source: Source = Form(Source.MANUAL),
 ):
     text = (text or "").strip() or None
     if text and len(text) > config.MAX_TEXT_LENGTH:
@@ -78,19 +88,43 @@ async def analyze(
 
     if text is None and image_bytes is None:
         raise HTTPException(400, "메시지나 이미지를 넣어 주세요.")
-    if not await run_in_threadpool(db.user_exists, user_id):
+    user = await run_in_threadpool(db.get_user, user_id)
+    if user is None:
         raise HTTPException(404, "사용자를 찾을 수 없습니다.")
+    # 자동으로 들어온 메시지는 부모님이 동의했을 때만 분석한다. 외부로도 보내지 않는다.
+    if source is Source.AUTO and not user.monitoring_enabled:
+        raise HTTPException(403, "문자·메신저 자동 확인에 동의하지 않았습니다.")
 
-    result, source = await get_result(text, image_bytes)
+    result, result_source = await get_result(text, image_bytes)
     try:
         await run_in_threadpool(db.record_result, user_id, result)
     except Exception as exc:
         # 저장이나 알림이 실패해도 본인에게는 경고를 보여 준다.
         log.error("결과 저장 실패: %s", type(exc).__name__)
 
-    response.headers["X-Result-Source"] = source
+    response.headers["X-Result-Source"] = result_source
     response.headers["Cache-Control"] = "no-store"
     return result
+
+
+def require_user(user_id: int) -> User:
+    user = db.get_user(user_id)
+    if user is None:
+        raise HTTPException(404, "사용자를 찾을 수 없습니다.")
+    return user
+
+
+@app.get("/api/users/{user_id}", response_model=User)
+def get_user(user_id: int):
+    return require_user(user_id)
+
+
+@app.put("/api/users/{user_id}/monitoring", response_model=User)
+def update_monitoring(user_id: int, body: Monitoring):
+    """문자·메신저 자동 확인을 켜고 끈다. 부모님 화면에서만 부른다."""
+    require_user(user_id)
+    db.set_monitoring(user_id, body.enabled)
+    return require_user(user_id)
 
 
 def require_guardian(guardian_id: int) -> Guardian:

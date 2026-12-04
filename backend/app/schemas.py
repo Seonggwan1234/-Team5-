@@ -85,6 +85,27 @@ class Alert(BaseModel):
         return ALERT_TEXT.get(self.risk_type, ALERT_TEXT_UNKNOWN)
 
 
+class Source(StrEnum):
+    """메시지가 들어온 길."""
+
+    MANUAL = "manual"  # 부모님이 직접 공유하거나 올림
+    AUTO = "auto"  # 문자·메신저 자동 확인(모니터링)으로 들어옴
+
+
+class User(BaseModel):
+    """부모님(보호 대상)."""
+
+    id: int
+    name: str
+    phone: str
+    # 문자·메신저 자동 확인 동의. 부모님 본인이 켜고 끈다.
+    monitoring_enabled: bool
+
+
+class Monitoring(BaseModel):
+    enabled: bool
+
+
 class Consent(BaseModel):
     alerts_enabled: bool
     # None이면 모든 위험 유형에 동의
