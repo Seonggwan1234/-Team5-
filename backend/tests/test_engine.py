@@ -224,3 +224,42 @@ def test_text_path_never_calls_the_generated_check(monkeypatch):
     monkeypatch.setattr("analyzer.genai_check.check", lambda image: called.append(1))
     analyze(text="오늘 저녁 7시에 동창회 모임 장소는 시청역입니다")
     assert called == []
+
+
+# --- text + image together --------------------------------------------------
+# A message pasted with a screenshot attached is the main demo flow. The image
+# path used to verify only what Claude read off the picture, so the same text
+# scored HIGH on its own and LOW with any photo attached.
+
+def test_fraud_account_in_the_text_still_counts_when_an_image_is_attached(monkeypatch):
+    # Claude reads nothing useful off the picture - a family photo, say.
+    stub_ask(monkeypatch)
+    text = "가상은행 000-0000-0001-01로 50만원 보내줘"
+    alone = analyze(text=text)
+    with_image = analyze(text=text, image=PNG)
+    assert alone["risk_level"] == with_image["risk_level"] == "HIGH"
+    assert [r["type"] for r in with_image["reasons"]] == ["FRAUD_ACCOUNT"]
+
+
+def test_findings_from_the_text_and_the_image_are_both_used(monkeypatch):
+    # The account is in the screenshot, the reported phone number is typed.
+    stub_ask(monkeypatch, extracted={"accounts": ["000-0000-0001-01"]})
+    result = analyze(text="010-0000-1111 로 전화하라는데 이거 맞아?", image=PNG)
+    validate_result(result)
+    assert set(r["type"] for r in result["reasons"]) == {"FRAUD_ACCOUNT", "FRAUD_PHONE"}
+
+
+def test_the_same_identifier_in_both_is_reported_once(monkeypatch):
+    stub_ask(monkeypatch, extracted={"accounts": ["000-0000-0001-01"]})
+    result = analyze(text="계좌 000-0000-0001-01 맞는지 봐줘", image=PNG)
+    validate_result(result)
+    assert [r["type"] for r in result["reasons"]] == ["FRAUD_ACCOUNT"]
+
+
+def test_merging_does_not_unmask_the_text(monkeypatch):
+    # The merge happens after the call; what went out must stay masked.
+    seen = {}
+    stub_ask(monkeypatch, capture=seen)
+    analyze(text="계좌 000-0000-0001-01 로 보내래", image=PNG)
+    for digit in "0123456789":
+        assert digit not in seen["masked"]

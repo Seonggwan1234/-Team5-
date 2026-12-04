@@ -74,7 +74,8 @@ def _analyze_image(image: bytes, text: Optional[str]) -> AnalysisResult:
 
     # Any text that came alongside the image is masked before it goes out. The
     # image itself cannot be.
-    masked = _masked_for_llm(text, extract(text)) if text else None
+    in_text = extract(text) if text else None
+    masked = _masked_for_llm(text, in_text) if in_text is not None else None
 
     # The generated-image check runs beside the Claude call, not after it.
     # It has its own 3s timeout and never raises, so the worst case is that it
@@ -105,6 +106,11 @@ def _analyze_image(image: bytes, text: Optional[str]) -> AnalysisResult:
     found = Extracted.from_lists(
         phones=read["phones"], accounts=read["accounts"], urls=read["urls"]
     )
+    if in_text is not None:
+        # Identifiers typed in the message count too. Without this, attaching
+        # any photo to a scam message would skip the fraud-list check on its
+        # text: the same message scored HIGH alone and LOW with an image.
+        found = found.merged_with(in_text)
     checked = verify(found, text, institution_hints=read["institutions"])
 
     reasons = _merge(checked.reasons, llm_reasons)

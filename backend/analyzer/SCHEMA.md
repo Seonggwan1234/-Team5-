@@ -73,12 +73,18 @@ extract.py → verify.py → mask.py → llm.py(7초) → contract.build_result(
   추출         대조        마스킹      판정           점수·정렬·문구·시각
 ```
 
-**이미지가 들어온 경우**
+**이미지가 들어온 경우** (글이 함께 올 수 있다)
 ```
-llm.py(7초) → verify.py → contract.build_result()
-Claude 1회     대조          점수·정렬·문구·시각
-(이미지 + 마스킹된 글)
+extract.py → mask.py → llm.py(7초) → 합치기 → verify.py → contract.build_result()
+  글에서      글 가리고   Claude 1회    글+사진    대조        점수·정렬·문구·시각
+  추출                  (이미지+마스킹된 글)
 ```
+
+**글에서 찾은 식별자와 Claude가 사진에서 읽은 식별자를 합친 뒤 대조한다**
+(`Extracted.merged_with`). 사진에서 읽은 것만 대조하면, 사기 계좌가 적힌 문자에
+아무 사진이나 붙이는 것만으로 목록 대조를 건너뛴다. 같은 문자가 글만일 때 HIGH,
+사진을 붙이면 LOW가 나왔다. `test_engine.py`의
+`test_fraud_account_in_the_text_still_counts_when_an_image_is_attached`가 막는다.
 
 **대조(verify)가 마스킹(mask)보다 먼저여야 한다.** 순서를 바꾸면 계좌·번호가 이미 `[계좌]`로 바뀌어 사기 이력과 대조할 수 없다.
 
