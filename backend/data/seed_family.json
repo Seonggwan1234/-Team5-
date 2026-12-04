@@ -1,0 +1,6 @@
+{
+  "users": [{ "id": 1, "name": "어머니", "phone": "010-0000-0001", "monitoring_enabled": 1 }],
+  "guardians": [
+    { "id": 1, "user_id": 1, "name": "자녀", "phone": "010-0000-0002", "alerts_enabled": 1 }
+  ]
+}
