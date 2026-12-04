@@ -31,6 +31,7 @@ from .contract import (
 from .engine import analyze
 from .extract import extract
 from .fake import fake_analyze
+from .llm import warmup
 from .mask import mask_text
 from .verify import verify
 
@@ -46,6 +47,7 @@ __all__ = [
     "check_input",
     "extract",
     "mask_text",
+    "warmup",
     "verify",
     "MAX_TEXT_LENGTH",
     "MAX_IMAGE_BYTES",

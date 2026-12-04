@@ -29,6 +29,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+from functools import lru_cache
 from typing import Dict, List, Optional, Tuple
 
 from .contract import MAX_IMAGE_BYTES, MAX_LLM_TEXT_LENGTH, AnalysisError
@@ -144,30 +145,51 @@ def media_type_of(image: bytes) -> str:
     raise AnalysisError("지원하지 않는 이미지 형식입니다 (JPEG·PNG·GIF·WebP만 가능)")
 
 
-def _client():
-    """Build the Anthropic client. Raises if no key is configured."""
+@lru_cache(maxsize=4)
+def _build_client(key: str, base_url: str, bearer: bool):
+    """One client per configuration, kept for the life of the process.
+
+    Building a client per call means a new TLS handshake every time, which
+    measured ~3 seconds on the first request - enough to blow the 8s budget.
+    Cached on the config values so an .env change still takes effect.
+    """
     try:
         import anthropic
     except ImportError as exc:  # pragma: no cover - dependency is pinned
         raise AnalysisError("anthropic 패키지가 설치되지 않았습니다") from exc
 
+    kwargs = {"auth_token": key} if bearer else {"api_key": key}
+    if base_url:
+        kwargs["base_url"] = base_url
+    return anthropic.Anthropic(**kwargs)
+
+
+def _client():
+    """The configured client. Raises if no key is set."""
     key = os.getenv("ANTHROPIC_API_KEY") or os.getenv("LLM_API_KEY")
     if not key:
         raise AnalysisError("ANTHROPIC_API_KEY가 설정되지 않았습니다 (backend/.env)")
 
+    # A gateway endpoint. Without it the SDK talks to the first-party API.
+    # The SDK appends /v1/messages to whatever is given here, which is the path
+    # the gateway answers on.
+    base_url = (os.getenv("LLM_BASE_URL") or os.getenv("ANTHROPIC_BASE_URL") or "").strip()
     # The SDK sends the key as x-api-key. A gateway may want a bearer token
     # instead; auth_token makes the SDK send Authorization: Bearer <key>.
-    if _on("LLM_AUTH_BEARER", "0") == "1":
-        kwargs = {"auth_token": key}
-    else:
-        kwargs = {"api_key": key}
+    bearer = _on("LLM_AUTH_BEARER", "0") == "1"
+    return _build_client(key, base_url.rstrip("/"), bearer)
 
-    # A gateway endpoint. Without it the SDK talks to the first-party API.
-    # The SDK appends /v1/messages to whatever is given here.
-    base_url = os.getenv("LLM_BASE_URL") or os.getenv("ANTHROPIC_BASE_URL")
-    if base_url:
-        kwargs["base_url"] = base_url.strip().rstrip("/")
-    return anthropic.Anthropic(**kwargs)
+
+def warmup() -> None:
+    """Build the client ahead of the first request, ignoring any failure.
+
+    Call this at server startup. It pays the import and client-construction
+    cost up front so the first real analyze() is not the one that waits.
+    """
+    try:
+        _client()
+    except AnalysisError:
+        pass
 
 
 def _content(masked: Optional[str], image: Optional[bytes]):
