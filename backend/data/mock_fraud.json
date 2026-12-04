@@ -1,5 +1,5 @@
 {
-  "_note": "fraud_accounts, fraud_phones, blocked_urls는 모두 데모용 가상 값입니다. official_phones는 실제 공개 대표번호이며, verified=false인 항목은 공식 홈페이지 확인 전이라 '이 번호로 전화하세요' 안내에 쓰이지 않습니다.",
+  "_note": "fraud_accounts, fraud_phones, blocked_urls는 모두 데모용 가상 값입니다. official_phones는 각 기관 공식 홈페이지에서 확인한 실제 대표번호이며, source에 확인한 페이지를 적어 둡니다. verified=false인 항목은 확인 전이라 '이 번호로 전화하세요' 안내에 쓰이지 않습니다.",
   "fraud_accounts": [
     {
       "bank": "가상은행",
@@ -61,7 +61,8 @@
       "domains": [
         "police.go.kr",
         "ecrm.police.go.kr"
-      ]
+      ],
+      "source": "https://www.police.go.kr/"
     },
     {
       "institution": "금융감독원",
@@ -72,7 +73,8 @@
       "verified": true,
       "domains": [
         "fss.or.kr"
-      ]
+      ],
+      "source": "https://www.fss.or.kr/"
     },
     {
       "institution": "한국인터넷진흥원",
@@ -84,7 +86,8 @@
       "verified": true,
       "domains": [
         "kisa.or.kr"
-      ]
+      ],
+      "source": "https://www.kisa.or.kr/"
     },
     {
       "institution": "국민건강보험공단",
@@ -95,11 +98,12 @@
         "건보",
         "NHIS"
       ],
-      "verified": false,
+      "verified": true,
       "domains": [
         "nhis.or.kr",
         "minwon.nhis.or.kr"
-      ]
+      ],
+      "source": "https://www.nhis.or.kr/nhis/etc/wbhaze01100m01.do"
     },
     {
       "institution": "국민연금공단",
@@ -108,10 +112,11 @@
         "국민연금",
         "연금공단"
       ],
-      "verified": false,
+      "verified": true,
       "domains": [
         "nps.or.kr"
-      ]
+      ],
+      "source": "https://www.nps.or.kr/elctcvlcpt/comm/getOHAC0000M5.do?menuId=MN24001083"
     },
     {
       "institution": "국세청",
@@ -121,11 +126,12 @@
         "세무서",
         "국세"
       ],
-      "verified": false,
+      "verified": true,
       "domains": [
         "nts.go.kr",
         "hometax.go.kr"
-      ]
+      ],
+      "source": "https://www.nts.go.kr/nts/cm/cntnts/cntntsView.do?mi=13364&cntntsId=7848"
     },
     {
       "institution": "검찰청",
@@ -135,10 +141,11 @@
         "지검",
         "검사"
       ],
-      "verified": false,
+      "verified": true,
       "domains": [
         "spo.go.kr"
-      ]
+      ],
+      "source": "https://spo.go.kr/site/spo/01/10101020300002018100810.jsp"
     },
     {
       "institution": "정부24",
@@ -147,11 +154,12 @@
         "정부이십사",
         "민원24"
       ],
-      "verified": false,
+      "verified": true,
       "domains": [
         "gov.kr",
         "minwon.go.kr"
-      ]
+      ],
+      "source": "https://plus.gov.kr/portal/custcntr/dscsnrsvt/"
     },
     {
       "institution": "우체국",
@@ -160,11 +168,12 @@
         "우편",
         "등기"
       ],
-      "verified": false,
+      "verified": true,
       "domains": [
         "epost.go.kr",
         "koreapost.go.kr"
-      ]
+      ],
+      "source": "https://service.epost.go.kr/comm.RetrievePostagSrvcCenter.postal"
     },
     {
       "institution": "CJ대한통운",
@@ -173,11 +182,12 @@
         "대한통운",
         "CJ택배"
       ],
-      "verified": false,
+      "verified": true,
       "domains": [
         "cjlogistics.com",
         "doortodoor.co.kr"
-      ]
+      ],
+      "source": "https://www.cjlogistics.com/ko/support"
     },
     {
       "institution": "한진택배",
@@ -185,11 +195,12 @@
       "aliases": [
         "한진"
       ],
-      "verified": false,
+      "verified": true,
       "domains": [
         "hanjin.com",
         "hanjin.co.kr"
-      ]
+      ],
+      "source": "https://www.hanjin.com/kor/Main.do"
     },
     {
       "institution": "롯데글로벌로지스",
@@ -197,10 +208,11 @@
       "aliases": [
         "롯데택배"
       ],
-      "verified": false,
+      "verified": true,
       "domains": [
         "lotteglogis.com"
-      ]
+      ],
+      "source": "https://www.lotteglogis.com/home/customer/join"
     }
   ]
 }

@@ -131,7 +131,8 @@ def test_image_institution_hint_drives_the_official_check(monkeypatch):
     result = analyze(image=PNG)
     types = [r["type"] for r in result["reasons"]]
     assert "INSTITUTION_IMPERSONATION" in types
-    assert "공식 홈페이지" in " ".join(result["actions"])
+    # The confirmed number is named, so the user is not left to look it up.
+    assert "1577-1000" in " ".join(result["actions"])
 
 
 def test_image_with_no_findings_is_low(monkeypatch):

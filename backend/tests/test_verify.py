@@ -74,12 +74,46 @@ def test_verified_institution_gives_the_number_to_call():
     assert "112" in advice["actions"][0]
 
 
-def test_unverified_institution_never_prints_a_number():
+def test_verified_institution_gives_its_number():
     result = run("[국민건강보험공단] 환급금 https://nhis-refund.example/a")
     advice = build_result(result.reasons, institution=result.institution_for_action())
+    assert "1577-1000" in " ".join(advice["actions"])
+
+
+def test_unverified_institution_never_prints_a_number():
+    """Built here rather than read from the data file.
+
+    Every shipped entry is confirmed now, so this would stop testing anything
+    if it depended on one of them staying unconfirmed.
+    """
+    from analyzer.verify import Institution, VerifyResult
+
+    unconfirmed = Institution(
+        name="확인안된기관",
+        phone="1588-0000",
+        domains=["unconfirmed.example"],
+        verified=False,
+    )
+    result = VerifyResult(
+        reasons=[{"type": "INSTITUTION_IMPERSONATION", "evidence": "주소가 공식 주소와 달라요"}],
+        institution=unconfirmed,
+    )
+    advice = build_result(result.reasons, institution=result.institution_for_action())
     text = " ".join(advice["actions"])
-    assert "1577-1000" not in text
+    assert "1588-0000" not in text
     assert "공식 홈페이지" in text
+
+
+def test_every_official_number_records_where_it_was_checked():
+    import json
+    from pathlib import Path
+
+    from analyzer.verify import DATA_PATH
+
+    raw = json.loads(Path(DATA_PATH).read_text(encoding="utf-8"))
+    for entry in raw["official_phones"]:
+        if entry["verified"]:
+            assert entry.get("source", "").startswith("http"), entry["institution"]
 
 
 def test_shortened_url_alone_does_not_score():
