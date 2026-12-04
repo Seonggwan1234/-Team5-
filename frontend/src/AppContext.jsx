@@ -1,23 +1,14 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { notify } from "./notifications.js";
 import { formatTime } from "./riskPresentation.js";
 import {
   ALERTS_STORAGE_KEY,
-  RESET_STORAGE_KEY,
   SETTINGS_STORAGE_KEY,
   getRole,
   isLinked,
   loadAlerts,
   loadSettings,
-  resetStoredData,
   saveSettings,
   setLinked,
   setRole,
@@ -39,7 +30,6 @@ export function AppProvider({ children }) {
   const [files, setFiles] = useState([]);
   const [result, setResult] = useState(null);
   const [toast, setToast] = useState(null);
-  const [big, setBig] = useState(false);
   const lastAlertId = useRef(null);
   if (lastAlertId.current === null)
     lastAlertId.current = loadAlerts()[0]?.id ?? 0;
@@ -58,25 +48,14 @@ export function AppProvider({ children }) {
     }
   }
 
-  const resetSession = useCallback(() => {
-    setRole(null);
-    setLinked(false);
-    setCurrentRole(null);
-    setCurrentLinked(false);
-    setSettings(loadSettings());
+  function logout() {
+    // 데모에는 서버 인증 세션이 없어 현재 탭의 역할, 연결 표시, 작성 중인 내용만 비웁니다.
+    chooseRole(null);
     setText("");
     setFiles([]);
     setResult(null);
-    setToast(null);
-    setBig(false);
-    lastAlertId.current = 0;
+    lastAlertId.current = loadAlerts()[0]?.id ?? 0;
     navigate("/", { replace: true });
-  }, [navigate]);
-
-  function resetApp() {
-    resetStoredData();
-    // storage 이벤트는 변경을 시작한 탭에서 발생하지 않으므로 현재 탭도 따로 초기화합니다.
-    resetSession();
   }
 
   function updateSettings(changes) {
@@ -87,20 +66,14 @@ export function AppProvider({ children }) {
   }
 
   useEffect(() => {
-    document.documentElement.classList.toggle("xl", big);
-  }, [big]);
-
-  useEffect(() => {
     function syncSettings(event) {
-      if (event.key === RESET_STORAGE_KEY && event.newValue === "1") {
-        resetSession();
-      } else if (event.key === SETTINGS_STORAGE_KEY || event.key === null) {
+      if (event.key === SETTINGS_STORAGE_KEY || event.key === null) {
         setSettings(loadSettings());
       }
     }
     window.addEventListener("storage", syncSettings);
     return () => window.removeEventListener("storage", syncSettings);
-  }, [resetSession]);
+  }, []);
 
   useEffect(() => {
     if (role !== "child") return;
@@ -137,7 +110,7 @@ export function AppProvider({ children }) {
         role,
         linked,
         chooseRole,
-        resetApp,
+        logout,
         link,
         settings,
         updateSettings,
@@ -147,8 +120,6 @@ export function AppProvider({ children }) {
         setFiles,
         result,
         setResult,
-        big,
-        setBig,
         toast,
         dismissToast: () => setToast(null),
       }}

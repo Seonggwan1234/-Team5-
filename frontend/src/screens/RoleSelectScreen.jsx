@@ -1,14 +1,11 @@
 import { useApp } from "../AppContext.jsx";
+import FamilyMark from "../FamilyMark.jsx";
 
 export default function RoleSelectScreen() {
   const { chooseRole } = useApp();
   return (
     <div className="scroll hero">
-      <div className="family-mark" aria-hidden="true">
-        <span className="family-mark__roof" />
-        <span className="family-mark__person family-mark__person--adult" />
-        <span className="family-mark__person family-mark__person--child" />
-      </div>
+      <FamilyMark />
       <h1>SAFE FAMILY</h1>
       <p className="sub">
         사기 메시지는 가족과 함께 걸러내요.

@@ -1,4 +1,5 @@
-const DEMO_MEMBERS = [
+// 보호자 목록은 시연용 예시로 고정합니다. 카드 ID는 서버의 guardian_id와 무관합니다.
+export const DEMO_MEMBERS = [
   {
     id: "demo-mother",
     name: "어머니",
@@ -28,12 +29,20 @@ const DEMO_MEMBERS = [
   },
 ];
 
-export function getGuardianMembers(settings) {
-  // 데모 가족은 고정 목록으로 표시하고, 이 브라우저에서 연결한 가족의 경고는 별도 카드에 표시합니다.
-  if (!settings.parentName) return DEMO_MEMBERS;
+const DEMO_DISCONNECTIONS_KEY = "sf_demo_disconnected";
 
-  return [
-    { id: "connected", name: settings.parentName, phone: settings.parentPhone },
-    ...DEMO_MEMBERS,
-  ];
+export function loadDemoDisconnections() {
+  try {
+    const ids = JSON.parse(
+      sessionStorage.getItem(DEMO_DISCONNECTIONS_KEY) ?? "[]",
+    );
+    return Array.isArray(ids) ? ids : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveDemoDisconnections(ids) {
+  // 예시 연결 해제는 현재 탭에만 저장하며 서버의 가족 연결을 변경하지 않습니다.
+  sessionStorage.setItem(DEMO_DISCONNECTIONS_KEY, JSON.stringify(ids));
 }

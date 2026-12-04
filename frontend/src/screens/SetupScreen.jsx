@@ -11,6 +11,7 @@ export default function SetupScreen() {
   const [childPhone, setChildPhone] = useState("");
   const isParent = role === "parent";
   const startParent = () => {
+    // 연결 코드는 시연용으로 브라우저에서 생성합니다. 서버에 등록하거나 발급받지 않습니다.
     updateSettings({
       parentName: name.trim(),
       parentPhone: phone.trim(),
@@ -20,7 +21,7 @@ export default function SetupScreen() {
     });
   };
   const startChild = () => {
-    // 데모 연결에서는 코드가 입력됐는지만 확인합니다.
+    // 데모는 공백이 아닌 코드면 통과합니다. 실제 보호자 확인과 연결은 서버 연동 시 구현합니다.
     if (!code.trim()) return;
     // 브라우저 알림 권한과 가족 연결은 독립적으로 처리합니다.
     void askPermission();
