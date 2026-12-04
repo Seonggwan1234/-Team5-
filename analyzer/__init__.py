@@ -4,13 +4,17 @@ Backend B only imports from here:
 
     from analyzer import analyze, AnalysisError
 
-`analyze` is the fake for now; it switches to the real engine in this file
+`analyze` is the fake for now. It switches to the real engine in this file
 only, so B's code never changes.
 """
 from .contract import (
-    FAMILY_SUMMARY,
+    ACTION_TEXT,
+    REASON_PRIORITY,
+    REASON_SCORE,
     AnalysisError,
     AnalysisResult,
+    build_result,
+    now_kst,
     validate_result,
 )
 from .fake import fake_analyze
@@ -21,6 +25,10 @@ __all__ = [
     "analyze",
     "AnalysisError",
     "AnalysisResult",
-    "FAMILY_SUMMARY",
+    "ACTION_TEXT",
+    "REASON_PRIORITY",
+    "REASON_SCORE",
+    "build_result",
+    "now_kst",
     "validate_result",
 ]

@@ -1,21 +1,9 @@
 {
-  "risk_level": "caution",
-  "scam_type": "institution_impersonation",
-  "impersonated": "국민건강보험공단",
-  "requested_actions": ["링크 클릭"],
+  "risk_level": "CAUTION",
   "reasons": [
-    {"type": "institution_impersonation", "text": "국민건강보험공단이라고 소개했어요"},
-    {"type": "suspicious_url", "text": "링크 주소가 공단 공식 홈페이지 주소와 달라서 확인이 필요해요"}
+    {"type": "INSTITUTION_IMPERSONATION", "evidence": "건강보험공단을 내세웠는데 문자 속 주소가 공식 주소와 달라요"}
   ],
   "actions": [
-    "링크를 누르지 마세요",
-    "공단 대표번호로 직접 전화해서 확인하세요"
-  ],
-  "official_contact": {
-    "name": "국민건강보험공단",
-    "phone": "1577-1000",
-    "url": "https://www.nhis.or.kr"
-  },
-  "matched_case": null,
-  "family_summary": "기관을 사칭한 의심 메시지가 감지됐습니다"
+    "문자의 전화번호 말고, 국민건강보험공단 대표번호 1577-1000으로 확인하세요"
+  ]
 }

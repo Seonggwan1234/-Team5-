@@ -1,13 +1,7 @@
 {
-  "risk_level": "low",
-  "scam_type": null,
-  "impersonated": null,
-  "requested_actions": [],
+  "risk_level": "LOW",
   "reasons": [],
   "actions": [
-    "큰 위험 신호는 찾지 못했어요. 그래도 돈을 보내기 전에는 한 번 더 확인하세요"
-  ],
-  "official_contact": null,
-  "matched_case": null,
-  "family_summary": null
+    "위험 신호를 찾지 못했어요. 돈이나 개인정보를 요구받으면 다시 확인하세요"
+  ]
 }
