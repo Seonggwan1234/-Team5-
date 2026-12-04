@@ -1,0 +1,17 @@
+{
+  "_note": "모두 데모용 가상 값입니다. official_phones만 실제 공개 대표번호입니다.",
+  "fraud_accounts": [
+    { "bank": "가상은행", "number": "000-0000-0001-01", "reports": 7 },
+    { "bank": "가상은행", "number": "000-0000-0002-02", "reports": 3 }
+  ],
+  "fraud_phones": [
+    { "number": "010-0000-1111", "reports": 5 },
+    { "number": "010-0000-2222", "reports": 2 }
+  ],
+  "blocked_urls": ["nhis-refund.example", "parcel-check.example", "bank-secure.example"],
+  "official_phones": [
+    { "institution": "경찰청", "number": "112" },
+    { "institution": "금융감독원", "number": "1332" },
+    { "institution": "한국인터넷진흥원", "number": "118" }
+  ]
+}
