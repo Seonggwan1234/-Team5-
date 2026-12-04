@@ -5,11 +5,24 @@
     "result": {
       "risk_level": "HIGH",
       "reasons": [
-        { "type": "FAMILY_IMPERSONATION", "evidence": "새 번호 + '폰 고장'" },
-        { "type": "MONEY_REQUEST", "evidence": "'급하게 50만원만 보내줘'" },
-        { "type": "FRAUD_ACCOUNT", "evidence": "메시지 속 계좌가 사기 이력과 일치" }
+        {
+          "type": "FAMILY_IMPERSONATION",
+          "evidence": "처음 보는 번호인데 자녀라고 하면서 폰이 고장났다고 해요"
+        },
+        {
+          "type": "FRAUD_ACCOUNT",
+          "evidence": "메시지에 적힌 계좌가 사기 신고 목록에 있어요"
+        },
+        {
+          "type": "MONEY_REQUEST",
+          "evidence": "급하게 돈을 보내 달라고 해요"
+        }
       ],
-      "actions": ["송금을 멈추세요", "자녀에게 직접 전화로 확인하세요"]
+      "actions": [
+        "답장하지 말고, 저장해 둔 번호로 가족에게 직접 전화하세요",
+        "이 계좌로 돈을 보내지 마세요",
+        "송금을 멈추세요"
+      ]
     }
   }
 ]

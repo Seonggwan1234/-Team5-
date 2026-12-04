@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 KST = timezone(timedelta(hours=9))
 
@@ -57,12 +57,32 @@ class AnalysisResult(BaseModel):
         return value.astimezone(KST).replace(microsecond=0)
 
 
+# 가족 알림 문구. A의 analyzer/SCHEMA.md 7절에서 그대로 가져왔다.
+ALERT_TEXT = {
+    RiskType.FAMILY_IMPERSONATION: "가족을 사칭한 의심 메시지가 감지됐습니다",
+    RiskType.INSTITUTION_IMPERSONATION: "기관을 사칭한 의심 메시지가 감지됐습니다",
+    RiskType.FRAUD_ACCOUNT: "사기 이력이 있는 계좌가 발견됐습니다",
+    RiskType.FRAUD_PHONE: "사기 이력이 있는 번호가 발견됐습니다",
+    RiskType.MALICIOUS_URL: "의심스러운 인터넷 주소가 발견됐습니다",
+    RiskType.MONEY_REQUEST: "돈을 보내달라는 요구가 감지됐습니다",
+    RiskType.PERSONAL_INFO_REQUEST: "개인정보나 앱 설치를 요구하는 메시지가 감지됐습니다",
+    RiskType.MANIPULATED_IMAGE: "변조된 것으로 보이는 이미지가 감지됐습니다",
+}
+ALERT_TEXT_UNKNOWN = "사기가 의심되는 메시지가 감지됐습니다"
+
+
 class Alert(BaseModel):
     """가족에게 보내는 알림. 원문, 이미지, 근거 문구는 넣지 않는다."""
 
     risk_type: RiskType | None
     risk_level: RiskLevel
     detected_at: datetime
+
+    @computed_field
+    @property
+    def message(self) -> str:
+        """위험 유형만 보고 만드는 고정 문구라 원문이 섞이지 않는다."""
+        return ALERT_TEXT.get(self.risk_type, ALERT_TEXT_UNKNOWN)
 
 
 class Consent(BaseModel):

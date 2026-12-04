@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -10,11 +11,19 @@ from .schemas import Alert, AnalysisResult, Consent, Guardian, GuardianCreate
 
 log = logging.getLogger("uvicorn.error")
 
+# A의 analyzer/llm.py가 받는 형식과 같다: PNG, JPEG, GIF, WebP
+IMAGE_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")
+
+
+def is_webp(data: bytes) -> bool:
+    return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
     app.state.demo_cache = demo_cache.load()
+    await asyncio.to_thread(analyzer.warmup)
     yield
 
 
@@ -34,10 +43,9 @@ def health():
 
 
 async def get_result(text: str | None, image: bytes | None) -> tuple[AnalysisResult, str]:
-    if config.ANALYZER_MODE == "fake":
-        return analyzer.fake_analyze(text, image), "fake"
     try:
-        return await analyzer.run_real(text, image), "live"
+        result = await analyzer.run(text, image)
+        return result, "fake" if config.ANALYZER_MODE == "fake" else "live"
     except Exception as exc:
         # 예외 메시지에 원문이 섞일 수 있어 종류만 남긴다.
         log.error("분석 실패: %s", type(exc).__name__)
@@ -61,11 +69,12 @@ async def analyze(
 
     image_bytes = None
     if image is not None and image.size:
-        if not (image.content_type or "").startswith("image/"):
-            raise HTTPException(415, "이미지 파일만 올릴 수 있습니다.")
         if image.size > config.MAX_IMAGE_BYTES:
             raise HTTPException(413, "이미지는 10MB까지 올릴 수 있습니다.")
         image_bytes = await image.read()
+        # A가 읽을 수 없는 형식을 넘기면 "확인할 수 없음"이라는 엉뚱한 안내가 나간다.
+        if not image_bytes.startswith(IMAGE_SIGNATURES) and not is_webp(image_bytes):
+            raise HTTPException(415, "JPG·PNG·GIF·WebP 사진만 올릴 수 있습니다.")
 
     if text is None and image_bytes is None:
         raise HTTPException(400, "메시지나 이미지를 넣어 주세요.")

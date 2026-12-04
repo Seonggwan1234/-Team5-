@@ -26,7 +26,7 @@ docker run --rm -p 8000:8000 safe-family-backend
 | 요청 | 하는 일 |
 |---|---|
 | `POST /api/analyze` | 글(`text`)이나 이미지(`image`)를 보내면 위험도를 알려 줍니다 |
-| `GET /api/alerts?guardian_id=1` | 가족 알림 목록. 최신순으로 최대 20개 |
+| `GET /api/alerts?guardian_id=1` | 가족 알림 목록. 최신순으로 최대 20개. `message`에 보여 줄 문장이 들어 있음 |
 | `GET /api/guardians/1` | 보호자와 부모님의 이름·전화번호, 동의 상태 |
 | `GET /api/guardians?user_id=1` | 부모님의 보호자 목록 |
 | `POST /api/guardians` | 보호자 등록. 처음에는 알림이 꺼져 있습니다 |
@@ -42,11 +42,17 @@ docker run --rm -p 8000:8000 safe-family-backend
 ### 프론트엔드가 알아 둘 것
 
 - 가족 화면은 `/api/alerts`를 2초마다 부르면 됩니다.
-- 알림의 `risk_type`은 `null`일 수 있습니다. 이때는 "사기 의심"이라고 보여 주세요.
+- 알림 화면에는 `message`를 그대로 보여 주면 됩니다. 문장은 A의 `analyzer/SCHEMA.md`에서 가져왔습니다.
+- 알림의 `risk_type`은 `null`일 수 있습니다. 이때도 `message`에는 문장이 들어 있습니다.
+- 사진은 JPG·PNG·GIF·WebP만 받습니다. 아이폰 HEIC 사진 등은 `415`로 거절합니다.
 - 오류는 `{"detail": "안내 문구"}`로 옵니다. 단, 422는 `detail`이 목록입니다.
 - `503`은 분석에 실패했다는 뜻입니다. **안전하다고 보여 주면 안 됩니다.**
 - 이미지를 줄이거나 다시 저장하지 말고 원본 그대로 보내 주세요. 파일이 달라지면 이미지 데모의 저장된 결과를 못 찾습니다.
-- 지금은 가짜 응답입니다. 글에 `[LOW]`나 `[CAUTION]`을 넣으면 그 단계, 아니면 `HIGH`가 나옵니다.
+- 가짜 모드(`ANALYZER_MODE=fake`)에서는 A의 가짜 응답이 나옵니다.
+  - "엄마", "송금" 같은 말이 있거나 이미지만 보내면 `HIGH`
+  - "http", "택배" 같은 말이 있으면 `CAUTION`
+  - 나머지는 `LOW`
+  - `.env`에 `ANALYZER_FAKE_LEVEL=CAUTION`처럼 넣으면 그 단계로 고정되고, `ANALYZER_FAKE_DELAY=3`이면 3초 늦게 답합니다.
 
 응답의 `X-Result-Source` 헤더로 결과가 어디서 왔는지 알 수 있습니다.
 
@@ -56,38 +62,28 @@ docker run --rm -p 8000:8000 safe-family-backend
 | `cache` | 분석이 실패해서 미리 저장한 데모 결과를 사용 |
 | `fake` | 개발용 가짜 응답 |
 
-## 백엔드 A의 함수 연결하기
+## 실제 분석 켜기
 
-1. `backend/analysis/__init__.py`에 `analyze(text, image)`를 만듭니다.
-2. `app/schemas.py`의 `AnalysisResult`를 돌려줍니다. 같은 모양의 dict도 됩니다.
-3. 필요한 패키지를 `requirements.txt`에, API 키를 `.env`에 추가합니다.
-4. `.env`에서 `ANALYZER_MODE=real`로 바꾸고 서버를 다시 켭니다.
+A의 분석 코드는 `analyzer/` 폴더에 있습니다. 자세한 규칙은 [analyzer/SCHEMA.md](analyzer/SCHEMA.md)를 보세요.
 
-```python
-from app.schemas import AnalysisResult, Reason, RiskLevel, RiskType
+1. `.env`에 `ANTHROPIC_API_KEY`를 넣습니다.
+2. `.env`에서 `ANALYZER_MODE=real`로 바꾸고 서버를 다시 켭니다.
 
-def analyze(text: str | None, image: bytes | None) -> AnalysisResult:
-    return AnalysisResult(
-        risk_level=RiskLevel.HIGH,
-        reasons=[Reason(type=RiskType.FRAUD_ACCOUNT, evidence="계좌가 사기 이력과 일치")],
-        actions=["송금을 멈추세요"],
-    )
-```
-
-- `reasons`는 **중요한 것부터** 넣어 주세요. 가족 알림에는 보통 첫 번째 유형이 나갑니다.
-- 8초 안에 끝나야 합니다. 넘으면 실패로 처리합니다.
-- 외부 API로 보내기 전에 A의 함수 안에서 이름·전화번호·계좌번호를 가려야 합니다.
-- 비교용 가짜 사기 이력은 `data/mock_fraud.json`에 있습니다.
+- 서버를 켤 때 A의 `warmup()`을 한 번 불러서 첫 요청을 빠르게 합니다.
+- 분석이 8초를 넘거나 실패하면 저장된 데모 결과를 찾고, 없으면 `503`을 돌려줍니다.
+- **배포할 때 `ANALYZER_SKIP_LLM=1`을 켜지 마세요.** Claude 없이 돌아가서 가족 사칭을 못 잡습니다.
+- 사기 이력 가짜 데이터(`data/mock_fraud.json`)는 A가 관리합니다.
 
 ## 데모 결과 저장하기
 
-분석이 실패하면 `data/demo_cache.json`에서 **글과 이미지가 똑같은** 샘플을 찾아 씁니다. 이미지 샘플은 파일을 `data/`에 넣고 `"image_file": "파일이름.png"`를 추가합니다.
+분석이 실패하면 `data/demo_cache.json`에서 **글과 이미지가 똑같은** 샘플을 찾아 씁니다. 저장하는 결과도 A의 규칙(근거 순서, 안내 문구)을 따라야 하고, 테스트가 이를 확인합니다. 이미지 샘플은 파일을 `data/`에 넣고 `"image_file": "파일이름.png"`를 추가합니다.
 
 ## 개인정보
 
 - 저장하는 것: 위험도, 위험 유형, 시각, 가족 이름·전화번호, 동의 상태
 - 저장하지 않는 것: 메시지 원문, 이미지, 근거 문구
-- 가족에게 가는 것: 위험 유형, 위험도, 시각
+- 가족에게 가는 것: 위험 유형, 위험도, 시각, 유형별 고정 문장
+- 외부로 나가는 것: 글은 이름·전화번호·계좌번호를 가린 뒤 보냄. **이미지는 가리지 못하고 그대로 보냄**
 
 ## 데모용으로 만든 부분
 
@@ -99,4 +95,4 @@ def analyze(text: str | None, image: bytes | None) -> AnalysisResult:
 ## 사용한 AI 도구
 
 - 개발: Claude Code
-- 서비스: 백엔드 A가 정하면 추가
+- 서비스: Claude (`claude-opus-5`, 타임리 게이트웨이 경유). 글 판단과 이미지 글자 읽기를 함께 처리

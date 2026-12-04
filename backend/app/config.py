@@ -11,7 +11,9 @@ DEMO_CACHE_PATH = DATA_DIR / "demo_cache.json"
 DATABASE_PATH = os.getenv("DATABASE_PATH") or str(BASE_DIR / "safe_family.db")
 
 ANALYZER_MODE = os.getenv("ANALYZER_MODE", "fake")
-ANALYZER_PATH = os.getenv("ANALYZER_PATH", "analysis:analyze")
+ANALYZER_PATH = os.getenv("ANALYZER_PATH", "analyzer:analyze")
+# 가짜 모드에서 부르는 A의 가짜 응답
+FAKE_ANALYZER_PATH = "analyzer:fake_analyze"
 ANALYZE_TIMEOUT = float(os.getenv("ANALYZE_TIMEOUT", "8"))
 
 ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]

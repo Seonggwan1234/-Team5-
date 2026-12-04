@@ -7,18 +7,27 @@ import types
 import pytest
 from fastapi.testclient import TestClient
 
+from analyzer import validate_result
 from app import config
 from app.main import app
+from app.schemas import ALERT_TEXT, ALERT_TEXT_UNKNOWN, now_kst
 
 SECRET = "비밀원문-엄마-나야"
-ALERT_FIELDS = {"risk_type", "risk_level", "detected_at"}
-DEMO = json.loads(config.DEMO_CACHE_PATH.read_text(encoding="utf-8"))[0]
+# A의 가짜 응답에서 HIGH가 나오는 문장
+SCAM = "엄마 나 폰 고장나서 친구 폰으로 연락해. 급하게 송금 좀"
+PNG = b"\x89PNG\r\n\x1a\n"
+JPEG = b"\xff\xd8\xff"
+ALERT_FIELDS = {"risk_type", "risk_level", "detected_at", "message"}
+DEMO_SAMPLES = json.loads(config.DEMO_CACHE_PATH.read_text(encoding="utf-8"))
+DEMO = DEMO_SAMPLES[0]
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATABASE_PATH", str(tmp_path / "test.db"))
     monkeypatch.setattr(config, "ANALYZER_MODE", "fake")
+    monkeypatch.delenv("ANALYZER_FAKE_LEVEL", raising=False)
+    monkeypatch.delenv("ANALYZER_FAKE_DELAY", raising=False)
     with TestClient(app) as c:
         yield c
 
@@ -27,9 +36,11 @@ def client(tmp_path, monkeypatch):
 def real(monkeypatch):
     """A의 analyze()를 func로 바꿔 끼운다."""
 
-    def install(func):
+    def install(func, warmup=None):
         module = types.ModuleType("stub_analysis")
         module.analyze = func
+        if warmup:
+            module.warmup = warmup
         monkeypatch.setitem(sys.modules, "stub_analysis", module)
         monkeypatch.setattr(config, "ANALYZER_MODE", "real")
         monkeypatch.setattr(config, "ANALYZER_PATH", "stub_analysis:analyze")
@@ -45,7 +56,7 @@ def result(level="HIGH", *kinds):
     }
 
 
-def send(client, text="안녕", **kw):
+def send(client, text=SCAM, **kw):
     return client.post("/api/analyze", data={"text": text}, **kw)
 
 
@@ -66,15 +77,33 @@ def test_high_makes_alert_with_only_allowed_fields(client):
     assert alert["detected_at"] == r.json()["detected_at"]
 
 
+def test_fake_mode_uses_a_fake_response(client):
+    """가짜 모드는 A의 fake_analyze()를 쓰므로 A의 규칙을 그대로 따른다."""
+    r = send(client)
+    assert r.json()["risk_level"] == "HIGH"
+    validate_result(r.json())
+
+
 @pytest.mark.parametrize("level", ["LOW", "CAUTION"])
-def test_lower_levels_do_not_alert(client, level):
-    assert send(client, f"[{level}]").json()["risk_level"] == level
+def test_lower_levels_do_not_alert(client, monkeypatch, level):
+    monkeypatch.setenv("ANALYZER_FAKE_LEVEL", level)
+    assert send(client).json()["risk_level"] == level
     assert alerts(client) == []
+
+
+def test_alert_message_uses_a_wording(client, real):
+    real(lambda t, i: result("HIGH", "FRAUD_ACCOUNT"))
+    send(client)
+    real(lambda t, i: result("HIGH"))
+    send(client)
+    messages = [a["message"] for a in alerts(client)]
+    assert messages == [ALERT_TEXT_UNKNOWN, "사기 이력이 있는 계좌가 발견됐습니다"]
+    assert len(ALERT_TEXT) == 8
 
 
 def test_original_text_image_and_evidence_never_stored(client, real):
     real(lambda text, image: result("HIGH", "MONEY_REQUEST"))
-    image = b"\x89PNG-" + SECRET.encode()
+    image = PNG + SECRET.encode()
     r = send(client, SECRET, files={"image": ("a.png", image, "image/png")})
     assert r.headers["x-result-source"] == "live"
     conn = sqlite3.connect(config.DATABASE_PATH)
@@ -87,7 +116,7 @@ def test_original_text_image_and_evidence_never_stored(client, real):
 def test_consent_withdrawal_stops_alerts_and_survives_restart(client):
     off = {"alerts_enabled": False}
     assert client.put("/api/guardians/1/consent", json=off).status_code == 200
-    send(client)
+    assert send(client).json()["risk_level"] == "HIGH"
     assert alerts(client) == []
     with TestClient(app) as restarted:
         send(restarted)
@@ -125,8 +154,35 @@ def test_async_analyzer_works(client, real):
     assert send(client).json()["risk_level"] == "CAUTION"
 
 
+def test_warmup_runs_once_at_startup(tmp_path, monkeypatch, real):
+    calls = []
+    real(lambda t, i: result("LOW"), warmup=lambda: calls.append(1))
+    monkeypatch.setattr(config, "DATABASE_PATH", str(tmp_path / "w.db"))
+    with TestClient(app) as c:
+        assert calls == [1]
+        send(c)
+        send(c)
+    assert calls == [1]
+
+
+def test_failing_warmup_does_not_stop_the_server(tmp_path, monkeypatch, real):
+    def broken():
+        raise RuntimeError("gateway down")
+
+    real(lambda t, i: result("LOW"), warmup=broken)
+    monkeypatch.setattr(config, "DATABASE_PATH", str(tmp_path / "w.db"))
+    with TestClient(app) as c:
+        assert c.get("/health").status_code == 200
+
+
 def boom(text, image):
     raise RuntimeError(f"api down: {text}")
+
+
+@pytest.mark.parametrize("sample", DEMO_SAMPLES, ids=lambda s: s["name"])
+def test_saved_demo_results_follow_a_rules(sample):
+    """저장된 결과도 실제 분석 결과와 같은 순서·문구여야 한다."""
+    validate_result({**sample["result"], "detected_at": now_kst().isoformat()})
 
 
 def test_failure_uses_demo_cache_with_fresh_time(client, real, caplog):
@@ -147,7 +203,7 @@ def test_failure_without_cache_is_503_not_low(client, real):
 
 def test_text_cache_does_not_answer_for_other_image(client, real):
     real(boom)
-    r = send(client, DEMO["text"], files={"image": ("a.png", b"other", "image/png")})
+    r = send(client, DEMO["text"], files={"image": ("a.png", PNG + b"other", "image/png")})
     assert r.status_code == 503
 
 
@@ -177,12 +233,36 @@ def test_warning_still_shown_when_saving_fails(client, monkeypatch):
     assert send(client).json()["risk_level"] == "HIGH"
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        PNG + b"x",
+        JPEG + b"x",
+        b"GIF89a" + b"x",
+        b"RIFF\x00\x00\x00\x00WEBP" + b"x",
+    ],
+    ids=["png", "jpeg", "gif", "webp"],
+)
+def test_formats_a_can_read_are_accepted(client, data):
+    r = client.post("/api/analyze", files={"image": ("a", data, "application/octet-stream")})
+    assert r.status_code == 200
+
+
+def test_formats_a_cannot_read_are_rejected_before_analysis(client, real):
+    called = []
+    real(lambda t, i: called.append(1) or result("LOW"))
+    heic = b"\x00\x00\x00\x18ftypheic" + b"x"
+    r = client.post("/api/analyze", files={"image": ("a.heic", heic, "image/heic")})
+    assert r.status_code == 415
+    assert called == []
+
+
 def test_input_checks(client):
     assert client.post("/api/analyze", data={"text": "   "}).status_code == 400
     assert client.post("/api/analyze").status_code == 400
-    pdf = {"image": ("a.pdf", b"x", "application/pdf")}
+    pdf = {"image": ("a.pdf", b"%PDF-1.7", "application/pdf")}
     assert client.post("/api/analyze", files=pdf).status_code == 415
-    big = {"image": ("a.png", b"x" * (config.MAX_IMAGE_BYTES + 1), "image/png")}
+    big = {"image": ("a.png", PNG + b"x" * config.MAX_IMAGE_BYTES, "image/png")}
     assert client.post("/api/analyze", files=big).status_code == 413
     assert send(client, "가" * (config.MAX_TEXT_LENGTH + 1)).status_code == 413
     assert client.post("/api/analyze", data={"text": "a", "user_id": 99}).status_code == 404
@@ -190,7 +270,10 @@ def test_input_checks(client):
 
 
 def test_image_only_and_newest_alert_first(client, real):
-    real(lambda t, i: result("HIGH", "FRAUD_ACCOUNT") if i == b"img" else result("HIGH", "MONEY_REQUEST"))
+    def analyze(t, i):
+        return result("HIGH", "FRAUD_ACCOUNT") if i == JPEG + b"img" else result("HIGH", "MONEY_REQUEST")
+
+    real(analyze)
     send(client)
-    client.post("/api/analyze", files={"image": ("a.jpg", b"img", "image/jpeg")})
+    client.post("/api/analyze", files={"image": ("a.jpg", JPEG + b"img", "image/jpeg")})
     assert [a["risk_type"] for a in alerts(client)] == ["FRAUD_ACCOUNT", "MONEY_REQUEST"]
